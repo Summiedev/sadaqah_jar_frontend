@@ -19,6 +19,7 @@ import '../../widgets/prayer_tracker_card.dart';
 import '../../widgets/notification_action_button.dart';
 import '../../widgets/mizan_confirm_sheet.dart';
 import '../../widgets/jar_motion.dart';
+import '../../widgets/practice_card.dart';
 import '../../widgets/share_card.dart';
 import '../journey/quran/quran_data.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
@@ -101,6 +102,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           progress: acts.progress,
                           onAdd: () => AddActScreen.show(context),
                           remainingActs: acts.remainingActs,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      CardEntrance(
+                        index: 2,
+                        child: PracticeCard(
+                          onOpenJourney: () => context.go('/journey'),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -1075,27 +1083,12 @@ class _JarHero extends ConsumerWidget {
                   alignment: Alignment.center,
                   clipBehavior: Clip.none,
                   children: [
-                    TweenAnimationBuilder<double>(
-                      duration: const Duration(seconds: 2),
-                      curve: Curves.easeInOut,
-                      tween: Tween(begin: 0.85, end: 1.0),
-                      builder:
-                          (context, glow, child) => Opacity(
-                            opacity: (0.15 + 0.15 * progress) * glow,
-                            child: Container(
-                              width: 88,
-                              height: 88,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: RadialGradient(
-                                  colors: [
-                                    colors.accent.withValues(alpha: 0.6),
-                                    colors.accent.withValues(alpha: 0),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+                    // Warm halo that breathes continuously, so the jar reads as
+                    // lit from inside instead of a static illustration.
+                    JarIdleGlow(
+                      intensity: 0.75 + 0.55 * progress,
+                      color: colors.accent,
+                      child: const SizedBox(width: 88, height: 88),
                     ),
                     ExcludeSemantics(
                       child: JarSettleOverlay(

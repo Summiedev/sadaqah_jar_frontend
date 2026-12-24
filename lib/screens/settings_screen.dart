@@ -734,16 +734,19 @@ class _SettingsSection extends StatelessWidget {
             ],
           ),
         ),
-        Container(
-          decoration: BoxDecoration(
-            color: tokens.surfaceContainer,
+        // A Material (not a decorated Container) so ListTile/SwitchListTile
+        // children can paint their own background, ink splashes and selection
+        // highlight. A coloured DecoratedBox here made those effects invisible
+        // and tripped Flutter's "ListTile background color or ink splashes may
+        // be invisible" assertion.
+        Material(
+          color: tokens.surfaceContainer,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(MizanRadii.card),
-            border: Border.all(color: tokens.borderSubtle),
+            side: BorderSide(color: tokens.borderSubtle),
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(MizanRadii.card),
-            child: child,
-          ),
+          child: child,
         ),
       ],
     );

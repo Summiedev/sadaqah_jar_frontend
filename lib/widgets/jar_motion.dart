@@ -1,18 +1,17 @@
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
-/// A quiet pop on top of the existing water level.
+/// A visible "the water just moved" pop.
 ///
-/// The jar keeps its own smooth fill animation; this sits beside it and only
-/// contributes a tiny bounce when a new act lands, so the water reads as
-/// "filled and settling" rather than "jumping".
+/// The previous version scaled by ~0.7px, which is why nothing appeared to
+/// happen. This is deliberately large enough to notice at 88px: the jar
+/// compresses, springs up, then settles.
 class JarWaterBounce extends StatelessWidget {
   const JarWaterBounce({
     required this.trigger,
     required this.child,
-    this.strength = 0.018,
+    this.strength = 0.075,
     super.key,
   });
 
@@ -25,17 +24,19 @@ class JarWaterBounce extends StatelessWidget {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 720),
+      duration: const Duration(milliseconds: 820),
       curve: Curves.easeOutCubic,
       key: ValueKey<int>(trigger),
       builder: (context, t, child) {
         if (t >= 1 || t == 0) return child!;
-        // Two quick decaying overshoots then a gentle settle.
+        // Fast dip, overshoot, decay.
         final wobble =
-            math.sin(t * math.pi * 2.4) * (1 - t) * 0.9 + math.sin(t * math.pi) * 0.25;
+            math.sin(t * math.pi * 3.1) * math.pow(1 - t, 1.5) * 1.35 +
+            math.sin(t * math.pi) * 0.35;
         return Transform.translate(
-          offset: Offset(0, -wobble * strength * 40),
+          offset: Offset(0, -wobble * strength * 46),
           child: Transform.scale(
+            scaleX: 1 - wobble * strength * 0.55,
             scaleY: 1 + wobble * strength,
             child: child,
           ),
@@ -46,8 +47,89 @@ class JarWaterBounce extends StatelessWidget {
   }
 }
 
-/// Replays [trigger]'s animation each time the value changes. Drop it inside
-/// the widget whose state you want to signal (a jar, a ring, a counter).
+/// A warm breathing halo behind the jar, so it reads as "lit from inside"
+/// even when nothing is happening. Respects reduced motion.
+class JarIdleGlow extends StatefulWidget {
+  const JarIdleGlow({
+    required this.child,
+    this.intensity = 1.0,
+    this.color,
+    super.key,
+  });
+
+  final Widget child;
+  final double intensity;
+  final Color? color;
+
+  @override
+  State<JarIdleGlow> createState() => _JarIdleGlowState();
+}
+
+class _JarIdleGlowState extends State<JarIdleGlow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _breath = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 4200),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.of(context).disableAnimations ||
+        MediaQuery.of(context).accessibleNavigation;
+    if (reduce) {
+      _breath.stop();
+      _breath.value = 0.5;
+    } else if (!_breath.isAnimating) {
+      _breath.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.color ?? Theme.of(context).colorScheme.primary;
+    return Stack(
+      alignment: Alignment.center,
+      clipBehavior: Clip.none,
+      children: [
+        AnimatedBuilder(
+          animation: _breath,
+          builder: (context, _) {
+            final t = Curves.easeInOut.transform(_breath.value);
+            final strength = (0.55 + 0.45 * t) * widget.intensity;
+            return IgnorePointer(
+              child: Container(
+                width: 118,
+                height: 118,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      accent.withValues(alpha: 0.30 * strength),
+                      accent.withValues(alpha: 0.10 * strength),
+                      accent.withValues(alpha: 0),
+                    ],
+                    stops: const [0.0, 0.55, 1.0],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        widget.child,
+      ],
+    );
+  }
+}
+
+/// Ripple + rising embers + a warm flash, on top of the jar, each time an act
+/// is recorded. Everything is driven by [trigger] so it replays reliably.
 class JarSettleOverlay extends StatefulWidget {
   const JarSettleOverlay({
     required this.trigger,
@@ -70,7 +152,7 @@ class _JarSettleOverlayState extends State<JarSettleOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 1100),
   );
 
   @override
@@ -95,29 +177,29 @@ class _JarSettleOverlayState extends State<JarSettleOverlay>
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Stack(
       alignment: Alignment.center,
       clipBehavior: Clip.none,
       children: [
         widget.child,
-        IgnorePointer(
-          child: AnimatedBuilder(
-            animation: _c,
-            builder: (context, _) {
-              if (_c.value == 0 || _c.value >= 1) return const SizedBox.shrink();
-              return CustomPaint(
-                size: Size.infinite,
-                painter: _SettlePainter(
-                  t: Curves.easeOutCubic.transform(_c.value),
-                  rippleColor:
-                      widget.rippleColor ??
-                      Theme.of(context).colorScheme.primary,
-                  sheenColor:
-                      widget.sheenColor ??
-                      Theme.of(context).colorScheme.primary,
-                ),
-              );
-            },
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _c,
+              builder: (context, _) {
+                final t = _c.value;
+                if (t == 0 || t >= 1) return const SizedBox.shrink();
+                return CustomPaint(
+                  painter: _SettlePainter(
+                    t: Curves.easeOutCubic.transform(t),
+                    seed: widget.trigger,
+                    rippleColor: widget.rippleColor ?? scheme.primary,
+                    sheenColor: widget.sheenColor ?? scheme.primary,
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -128,66 +210,88 @@ class _JarSettleOverlayState extends State<JarSettleOverlay>
 class _SettlePainter extends CustomPainter {
   _SettlePainter({
     required this.t,
+    required this.seed,
     required this.rippleColor,
     required this.sheenColor,
   });
 
   final double t;
+  final int seed;
   final Color rippleColor;
   final Color sheenColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height * 0.62);
-    final maxRadius = size.width * 0.75;
+    if (size.isEmpty) return;
+    final center = Offset(size.width / 2, size.height * 0.60);
     final fade = (1 - t).clamp(0.0, 1.0);
 
-    // Expanding ripple: "the water just moved".
-    final ripple =
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = (2.4 * (1 - t) + 0.6).clamp(0.6, 3.0)
-          ..color = rippleColor.withValues(alpha: 0.38 * fade);
-    canvas.drawCircle(center, maxRadius * t, ripple);
-    final ripple2 =
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0
-          ..color = rippleColor.withValues(alpha: 0.2 * fade * fade);
-    canvas.drawCircle(center, maxRadius * t * 0.66, ripple2);
-
-    // A thin glint sweeping across the body, then gone.
-    final sheen =
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment(-1.4 + 2.8 * t, -0.6),
-            end: Alignment(-0.9 + 2.8 * t, 0.6),
-            colors: [
-              sheenColor.withValues(alpha: 0),
-              sheenColor.withValues(alpha: 0.22 * fade),
-              Colors.white.withValues(alpha: 0.16 * fade),
-              sheenColor.withValues(alpha: 0),
-            ],
-            stops: const [0.0, 0.4, 0.55, 1.0],
-          ).createShader(Offset.zero & size);
-    canvas.drawRect(
-      Rect.fromCenter(
-        center: Offset(size.width / 2, size.height * 0.55),
-        width: size.width * 0.9,
-        height: size.height * 0.85,
-      ),
-      sheen,
+    // 1. Warm flash behind the jar: brightest at the start.
+    final flashAlpha = (1 - t).clamp(0.0, 1.0) * 0.45;
+    canvas.drawCircle(
+      center,
+      size.width * (0.45 + 0.45 * t),
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            sheenColor.withValues(alpha: flashAlpha),
+            rippleColor.withValues(alpha: flashAlpha * 0.45),
+            rippleColor.withValues(alpha: 0),
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(
+          Rect.fromCircle(center: center, radius: size.width * 0.9),
+        ),
     );
+
+    // 2. Two expanding water rings.
+    for (final ring in [
+      (t, 3.0, 0.55),
+      (t * 0.68, 2.0, 0.30),
+    ]) {
+      final (progress, width, alpha) = ring;
+      if (progress <= 0 || progress >= 1) continue;
+      canvas.drawCircle(
+        center,
+        size.width * (0.30 + 0.75 * progress),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (width * (1 - progress) + 0.6)
+          ..color = rippleColor.withValues(alpha: alpha * (1 - progress)),
+      );
+    }
+
+    // 3. Embers rising out of the mouth of the jar, like warm light lifting.
+    final rng = math.Random(seed * 7919 + 13);
+    final mouth = Offset(size.width / 2, size.height * 0.22);
+    for (var i = 0; i < 9; i++) {
+      final delay = rng.nextDouble() * 0.35;
+      final local = ((t - delay) / (1 - delay)).clamp(0.0, 1.0);
+      if (local <= 0 || local >= 1) continue;
+      final spread = (rng.nextDouble() - 0.5) * size.width * 0.55;
+      final rise = 26 + rng.nextDouble() * 40;
+      final position = Offset(
+        mouth.dx + spread * (0.4 + local),
+        mouth.dy - rise * local,
+      );
+      final radius = (1.6 + rng.nextDouble() * 1.8) * (1 - local * 0.6);
+      canvas.drawCircle(
+        position,
+        radius,
+        Paint()
+          ..color = Color.lerp(
+            sheenColor,
+            Colors.white,
+            0.35,
+          )!.withValues(alpha: 0.75 * (1 - local)),
+      );
+    }
   }
 
   @override
   bool shouldRepaint(covariant _SettlePainter old) =>
       old.t != t ||
+      old.seed != seed ||
       old.rippleColor != rippleColor ||
       old.sheenColor != sheenColor;
 }
-
-/// Interpolates a value only when a change was "earned" (a new act), letting
-/// widgets compare old and new progress cheaply.
-double lerpProgress(double a, double b, double t) =>
-    lerpDouble(a, b, t) ?? b;

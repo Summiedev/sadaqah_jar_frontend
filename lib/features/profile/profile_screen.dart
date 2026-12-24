@@ -263,12 +263,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 child: _Group(
                                   title: 'Notifications',
                                   subtitle: 'Gentle nudges and preferences',
-                                  child: Container(
-                                    padding: const EdgeInsets.all(14),
-                                    decoration: BoxDecoration(
-                                      color: tokens.surfaceElevated,
+                                  // Material (not a coloured Container) so the
+                                  // SwitchListTile can paint ink and its
+                                  // selection highlight on a real surface.
+                                  child: Material(
+                                    color: tokens.surfaceElevated,
+                                    clipBehavior: Clip.antiAlias,
+                                    shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(18),
-                                      border: Border.all(
+                                      side: BorderSide(
                                         color: tokens.borderSubtle,
                                       ),
                                     ),

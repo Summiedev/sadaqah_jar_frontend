@@ -282,15 +282,20 @@ class _NotificationPreferencesScreenState
 
   Widget _buildMasterToggle() {
     final colors = context.colors;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.surfaceElevated,
+    // Material, not a coloured Container: SwitchListTile paints its ink and
+    // selection on the nearest Material ancestor, and a DecoratedBox in
+    // between hides them (and trips a framework assertion).
+    return Material(
+      color: colors.surfaceElevated,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colors.border),
+        side: BorderSide(color: colors.border),
       ),
-      child: SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
         title: Text(
           'Enable All Notifications',
           style: TextStyle(
@@ -303,9 +308,10 @@ class _NotificationPreferencesScreenState
           'Master toggle for every reminder category.',
           style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
         ),
-        value: _allEnabled,
-        onChanged: (v) => setState(() => _allEnabled = v),
-        activeThumbColor: colors.primary,
+          value: _allEnabled,
+          onChanged: (v) => setState(() => _allEnabled = v),
+          activeThumbColor: colors.primary,
+        ),
       ),
     );
   }
