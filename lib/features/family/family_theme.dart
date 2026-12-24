@@ -560,6 +560,11 @@ class _FamilyJarViewState extends State<FamilyJarView>
     return AnimatedBuilder(
       animation: _fill,
       builder: (context, _) {
+        // A damped slosh that only exists while the level is changing: the
+        // surface tilts, overshoots, then settles flat.
+        final t = _c.value.clamp(0.0, 1.0);
+        final wobble =
+            _c.isAnimating ? math.sin(t * math.pi * 3) * (1 - t) : 0.0;
         return SizedBox(
           width: widget.size,
           height: widget.size * 1.22,
@@ -567,6 +572,7 @@ class _FamilyJarViewState extends State<FamilyJarView>
             painter: _FamilyJarPainter(
               fill: _fill.value,
               glow: widget.glow + (_c.isAnimating ? (1 - _c.value) * .35 : 0),
+              wobble: wobble,
             ),
           ),
         );
@@ -576,10 +582,17 @@ class _FamilyJarViewState extends State<FamilyJarView>
 }
 
 class _FamilyJarPainter extends CustomPainter {
-  _FamilyJarPainter({required this.fill, required this.glow});
+  _FamilyJarPainter({
+    required this.fill,
+    required this.glow,
+    this.wobble = 0,
+  });
 
   final double fill;
   final double glow;
+
+  /// -1..1 tilt of the water surface, used for the slosh after a change.
+  final double wobble;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -683,9 +696,40 @@ class _FamilyJarPainter extends CustomPainter {
             ).createShader(
               Rect.fromLTRB(cx - 60 * s, lightTop, cx + 60 * s, innerBottom),
             );
-      canvas.drawRect(
-        Rect.fromLTRB(cx - 60 * s, lightTop, cx + 60 * s, innerBottom),
-        lightPaint,
+      // The water surface is a curved meniscus, tilted by the slosh. Drawing
+      // it as a path (instead of a flat rect) is what makes the level read as
+      // liquid rather than a fill percentage.
+      final tilt = 5.0 * s * wobble;
+      final curve = 5.0 * s * (1 - wobble.abs().clamp(0.0, 1.0) * 0.55);
+      final surface = Path()
+        ..moveTo(cx - 60 * s, lightTop + tilt)
+        ..quadraticBezierTo(
+          cx,
+          lightTop - curve + tilt * 0.35,
+          cx + 60 * s,
+          lightTop - tilt,
+        )
+        ..lineTo(cx + 60 * s, innerBottom)
+        ..lineTo(cx - 60 * s, innerBottom)
+        ..close();
+      canvas.drawPath(surface, lightPaint);
+
+      // A bright lip on the surface sells the meniscus.
+      final lip = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.7 * s
+        ..strokeCap = StrokeCap.round
+        ..color = fBronzeLight.withValues(alpha: 0.42);
+      canvas.drawPath(
+        Path()
+          ..moveTo(cx - 58 * s, lightTop + tilt)
+          ..quadraticBezierTo(
+            cx,
+            lightTop - curve + tilt * 0.35,
+            cx + 58 * s,
+            lightTop - tilt,
+          ),
+        lip,
       );
 
       // Floating specks of light within the glow
@@ -793,5 +837,5 @@ class _FamilyJarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FamilyJarPainter old) =>
-      old.fill != fill || old.glow != glow;
+      old.fill != fill || old.glow != glow || old.wobble != wobble;
 }

@@ -47,19 +47,33 @@ class JarWaterBounce extends StatelessWidget {
   }
 }
 
-/// A warm breathing halo behind the jar, so it reads as "lit from inside"
-/// even when nothing is happening. Respects reduced motion.
+/// A warm breathing halo behind the jar, so it reads as "lit from inside".
+///
+/// [warmth] (0..1) and [lastActAt] let the glow follow the day: a fresh act
+/// makes it bright and warm for a while, then it cools to a quiet ember. With
+/// no act at all it still breathes faintly, so the jar never looks switched off.
 class JarIdleGlow extends StatefulWidget {
   const JarIdleGlow({
     required this.child,
     this.intensity = 1.0,
     this.color,
+    this.lastActAt,
+    this.warmth,
     super.key,
   });
 
   final Widget child;
   final double intensity;
   final Color? color;
+
+  /// Last recorded act. When provided, warmth is derived from its age.
+  final DateTime? lastActAt;
+
+  /// Optional explicit warmth (0..1) overriding [lastActAt].
+  final double? warmth;
+
+  /// How long a fresh act keeps the jar at full warmth.
+  static const Duration warmWindow = Duration(hours: 2);
 
   @override
   State<JarIdleGlow> createState() => _JarIdleGlowState();
@@ -94,6 +108,8 @@ class _JarIdleGlowState extends State<JarIdleGlow>
   @override
   Widget build(BuildContext context) {
     final accent = widget.color ?? Theme.of(context).colorScheme.primary;
+    // Cool ember colour the glow settles into when nothing recent happened.
+    final cool = Color.lerp(accent, const Color(0xFF6E7A8A), 0.55)!;
     return Stack(
       alignment: Alignment.center,
       clipBehavior: Clip.none,
@@ -102,18 +118,23 @@ class _JarIdleGlowState extends State<JarIdleGlow>
           animation: _breath,
           builder: (context, _) {
             final t = Curves.easeInOut.transform(_breath.value);
-            final strength = (0.55 + 0.45 * t) * widget.intensity;
+            final warmth = _warmth();
+            // Warmth raises both how bright and how far the glow reaches.
+            final strength =
+                (0.45 + 0.55 * t) * widget.intensity * (0.45 + 0.75 * warmth);
+            final glowColor = Color.lerp(cool, accent, warmth)!;
+            final diameter = 104.0 + 26.0 * warmth;
             return IgnorePointer(
               child: Container(
-                width: 118,
-                height: 118,
+                width: diameter,
+                height: diameter,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      accent.withValues(alpha: 0.30 * strength),
-                      accent.withValues(alpha: 0.10 * strength),
-                      accent.withValues(alpha: 0),
+                      glowColor.withValues(alpha: 0.34 * strength),
+                      glowColor.withValues(alpha: 0.12 * strength),
+                      glowColor.withValues(alpha: 0),
                     ],
                     stops: const [0.0, 0.55, 1.0],
                   ),
@@ -125,6 +146,21 @@ class _JarIdleGlowState extends State<JarIdleGlow>
         widget.child,
       ],
     );
+  }
+
+  /// 1.0 immediately after an act, easing to ~0.1 once the warm window passes.
+  double _warmth() {
+    if (widget.warmth != null) return widget.warmth!.clamp(0.0, 1.0);
+    final last = widget.lastActAt;
+    if (last == null) return 0.12;
+    final age = DateTime.now().difference(last);
+    if (age.isNegative) return 1.0;
+    final window = JarIdleGlow.warmWindow.inSeconds.toDouble();
+    final ratio = (age.inSeconds / window).clamp(0.0, 1.0);
+    // Hold full warmth briefly, then fall away smoothly.
+    if (ratio < 0.12) return 1.0;
+    final cooled = 1 - Curves.easeInOutCubic.transform((ratio - 0.12) / 0.88);
+    return (0.12 + cooled * 0.88).clamp(0.0, 1.0);
   }
 }
 

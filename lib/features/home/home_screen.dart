@@ -19,6 +19,8 @@ import '../../widgets/prayer_tracker_card.dart';
 import '../../widgets/notification_action_button.dart';
 import '../../widgets/mizan_confirm_sheet.dart';
 import '../../widgets/jar_motion.dart';
+import '../../widgets/day_arc_strip.dart';
+import '../../widgets/salah_moment_wash.dart';
 import '../../widgets/practice_card.dart';
 import '../../widgets/share_card.dart';
 import '../journey/quran/quran_data.dart';
@@ -62,7 +64,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final acts = ref.watch(actStoreProvider);
     final colors = context.colors;
     return Scaffold(
-      body: DecoratedBox(
+      body: SalahMomentWash(
+        child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -140,6 +143,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ],
             ),
           ),
+        ),
         ),
       ),
     );
@@ -928,8 +932,14 @@ class _JarHero extends ConsumerWidget {
           ],
         ),
         clipBehavior: Clip.antiAlias,
-        child: IntrinsicHeight(
-          child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The arc of the day, dawn to night, instead of a percentage bar.
+            DayArcStrip(compact: true),
+            const SizedBox(height: 10),
+            IntrinsicHeight(
+              child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
@@ -1083,11 +1093,13 @@ class _JarHero extends ConsumerWidget {
                   alignment: Alignment.center,
                   clipBehavior: Clip.none,
                   children: [
-                    // Warm halo that breathes continuously, so the jar reads as
-                    // lit from inside instead of a static illustration.
+                    // Warm halo that breathes continuously. Its warmth follows
+                    // the last act: bright and warm right after giving, cooling
+                    // to a quiet ember over the next two hours.
                     JarIdleGlow(
                       intensity: 0.75 + 0.55 * progress,
                       color: colors.accent,
+                      lastActAt: acts.lastActAt,
                       child: const SizedBox(width: 88, height: 88),
                     ),
                     ExcludeSemantics(
@@ -1110,6 +1122,8 @@ class _JarHero extends ConsumerWidget {
               ),
             ],
           ),
+        ),
+          ],
         ),
       ),
     );

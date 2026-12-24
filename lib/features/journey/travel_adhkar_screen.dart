@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/haptics.dart';
 import '../../core/theme/design_tokens.dart';
+import '../../widgets/adhkar_beads.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'travel_adhkar_data.dart';
 import '../../core/theme/theme_extensions.dart';
@@ -296,26 +297,6 @@ class _Counter extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return InkWell(
-      onTap: () {
-        MizanHaptics.adhkarBead();
-        onTap();
-      },
-      borderRadius: BorderRadius.circular(99),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: value > 0 ? colors.successContainer : colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(99),
-        ),
-        child: Text(
-          '$value',
-          style: TextStyle(color: colors.primary, fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      AdhkarBeads(count: value, onTap: onTap);
 }

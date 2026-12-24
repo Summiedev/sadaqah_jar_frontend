@@ -20,6 +20,7 @@ import 'quran/quran_screen.dart';
 import 'quran/quran_data.dart';
 import 'reflection_action_suggestion.dart';
 import '../../widgets/mizan_async_state.dart';
+import '../../widgets/journal_paper.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class JourneyScreen extends StatefulWidget {
@@ -707,107 +708,110 @@ class _ReflectionTile extends StatelessWidget {
   final bool selectionMode;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Material(
-      color: selected ? colors.primaryContainer : colors.surfaceElevated,
-      borderRadius: BorderRadius.circular(MizanRadii.card),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(MizanRadii.card),
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 3,
-                height: 82,
-                margin: const EdgeInsets.only(right: 14),
-                decoration: BoxDecoration(
-                  color: colors.primary,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            entry.mood.isEmpty ? 'Note' : entry.mood,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.primary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
+    return JournalPaper(
+      selected: selected,
+      padding: EdgeInsets.zero,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              entry.mood.isEmpty ? 'Note' : entry.mood,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.accent,
+                                fontSize: 10.5,
+                                letterSpacing: 0.6,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                        ),
-                        const Spacer(),
-                        if (entry.isPrivate)
-                          Icon(
-                            Icons.lock_outline_rounded,
-                            size: 14,
-                            color: colors.iconSecondary,
+                          const Spacer(),
+                          if (entry.isPrivate)
+                            Icon(
+                              Icons.lock_outline_rounded,
+                              size: 13,
+                              color: colors.iconSecondary,
+                            ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _date(entry.date),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colors.textSecondary,
+                            ),
                           ),
-                        const SizedBox(width: 7),
-                        Text(
-                          _date(entry.date),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: colors.textSecondary,
-                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      // The title carries the journal feel: serif, generous,
+                      // written rather than listed.
+                      Text(
+                        entry.title.isEmpty ? 'Untitled note' : entry.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontFamily: 'MizanSerif',
+                          fontSize: 20,
+                          height: 1.25,
+                          letterSpacing: 0.1,
+                          fontWeight: FontWeight.w600,
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      entry.title.isEmpty ? 'Untitled note' : entry.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontFamily: MizanFonts.serif,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      entry.body,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        height: 1.5,
-                        fontSize: 13.5,
+                      const SizedBox(height: 6),
+                      Text(
+                        entry.body,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          height: 1.62,
+                          fontSize: 13.5,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                selectionMode
-                    ? (selected
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded)
-                    : Icons.chevron_right_rounded,
-                color: selected ? colors.primary : colors.iconSecondary,
-              ),
-            ],
+                const SizedBox(width: 6),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    selectionMode
+                        ? (selected
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded)
+                        : Icons.chevron_right_rounded,
+                    color: selected ? colors.primary : colors.iconSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
 
 class _ReflectionSelectionToolbar extends StatelessWidget {
   const _ReflectionSelectionToolbar({

@@ -23,6 +23,19 @@ class ActStore extends ChangeNotifier {
   int get recordedActs => _recordedActs;
   int _recordedActs = 0;
 
+  /// When the most recent act was recorded, used to let the jar's warmth fade
+  /// over the following couple of hours instead of glowing forever.
+  DateTime? get lastActAt {
+    DateTime? latest;
+    for (final act in _acts) {
+      final stamp = DateTime.tryParse(act['created_at']?.toString() ?? '');
+      if (stamp == null) continue;
+      final local = stamp.isUtc ? stamp.toLocal() : stamp;
+      if (latest == null || local.isAfter(latest)) latest = local;
+    }
+    return latest;
+  }
+
   int get today =>
       _acts.where((act) {
         final stamp = DateTime.tryParse(act['created_at']?.toString() ?? '');
