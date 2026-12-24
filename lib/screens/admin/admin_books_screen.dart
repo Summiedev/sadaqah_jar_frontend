@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../features/journey/book_reader_screen.dart';
 import '../../services/backend_api.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class AdminBooksScreen extends StatefulWidget {
   const AdminBooksScreen({super.key});
@@ -129,7 +130,7 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
             title: const Text(
               'Delete book?',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -184,7 +185,7 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
       appBar: AppBar(
         title: const Text(
           'Books',
-          style: TextStyle(fontFamily: 'Georgia', fontWeight: FontWeight.w700),
+          style: TextStyle(fontFamily: MizanFonts.serif, fontWeight: FontWeight.w700),
         ),
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
@@ -625,7 +626,7 @@ class _BookEditorSheetState extends State<_BookEditorSheet> {
                 Text(
                   widget.book == null ? 'Upload Book' : 'Edit Book',
                   style: TextStyle(
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     color: colors.textPrimary,
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
@@ -794,7 +795,7 @@ class _BookCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         color: colors.textPrimary,
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -1039,7 +1040,7 @@ class _EmptyState extends StatelessWidget {
             Text(
               title,
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 color: colors.textPrimary,
                 fontSize: 18,
                 fontWeight: FontWeight.w800,

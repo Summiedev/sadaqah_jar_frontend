@@ -7,6 +7,7 @@ import '../../core/act_store.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../services/backend_api.dart';
+import '../../widgets/mizan_confirm_sheet.dart';
 
 class EditGoalScreen extends ConsumerStatefulWidget {
   const EditGoalScreen({super.key});
@@ -48,23 +49,13 @@ class _EditGoalScreenState extends ConsumerState<EditGoalScreen> {
       if (mounted) Navigator.of(context).pop();
       return;
     }
-    final discard = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('Discard changes?'),
-            content: const Text('Your goal changes have not been saved.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Keep editing'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Discard'),
-              ),
-            ],
-          ),
+    final discard = await showMizanConfirmSheet(
+      context,
+      title: 'Discard changes?',
+      message: 'Your goal changes have not been saved.',
+      confirmLabel: 'Discard',
+      cancelLabel: 'Keep editing',
+      isDestructive: true,
     );
     if (discard == true && mounted) Navigator.of(context).pop();
   }
@@ -112,25 +103,13 @@ class _EditGoalScreenState extends ConsumerState<EditGoalScreen> {
   }
 
   Future<void> _completeGoal() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('Complete this goal?'),
-            content: const Text(
-              'Your progress will stay in goal history, and you can choose another goal afterwards.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Keep goal'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Complete'),
-              ),
-            ],
-          ),
+    final confirmed = await showMizanConfirmSheet(
+      context,
+      title: 'Complete this goal?',
+      message:
+          'Your progress will stay in goal history, and you can choose another goal afterwards.',
+      confirmLabel: 'Complete',
+      cancelLabel: 'Keep goal',
     );
     if (confirmed != true || !mounted || _saving) return;
     setState(() {
@@ -156,25 +135,12 @@ class _EditGoalScreenState extends ConsumerState<EditGoalScreen> {
       setState(() => _error = 'Please provide a title and valid target');
       return;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('Replace this goal?'),
-            content: const Text(
-              'The current goal will remain in your history and this will become your new active goal.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Replace'),
-              ),
-            ],
-          ),
+    final confirmed = await showMizanConfirmSheet(
+      context,
+      title: 'Replace this goal?',
+      message:
+          'The current goal will remain in your history and this will become your new active goal.',
+      confirmLabel: 'Replace',
     );
     if (confirmed != true || !mounted || _saving) return;
     setState(() {

@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -11,6 +13,7 @@ import '../../../services/quran_download_service.dart';
 import '../../../widgets/mizan_async_state.dart';
 import 'quran_data.dart';
 import '../reflection_action_suggestion.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class QuranTab extends StatefulWidget {
   const QuranTab({super.key, this.initialSurahId, this.initialPage});
@@ -269,7 +272,7 @@ class _QuranUnavailableState extends StatelessWidget {
               'Your Quran is safe',
               style: TextStyle(
                 color: colors.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
               ),
@@ -475,7 +478,7 @@ class _ContinueCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: tokens.textPrimary,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontSize: 15,
                     fontWeight: FontWeight.w900,
                   ),
@@ -717,7 +720,7 @@ class _BrowseTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: tokens.textPrimary,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1383,7 +1386,7 @@ class _VerseCardState extends State<_VerseCard> {
                 textAlign: TextAlign.right,
                 style: TextStyle(
                   color: tokens.textPrimary,
-                  fontFamily: 'Noto Naskh Arabic',
+                  fontFamily: MizanFonts.arabic,
                   fontSize: widget.settings.arabicSize,
                   height: 1.8,
                 ),
@@ -1700,13 +1703,40 @@ class _MushafPageModeState extends State<_MushafPageMode> {
                       );
                     } else if (file != null &&
                         (_showArtwork || verses.isEmpty)) {
+                      // flutter_svg publishes its own web `File` shim, and that
+                      // class is what dart2js sees for dart:io File inside this
+                      // file, so Image.file (material) rejects it. Only branch
+                      // to SVG when the platform can actually show one.
+                      final pagePath = file.path;
+                      final isSvg = pagePath.toLowerCase().endsWith('.svg');
                       pageContent = SizedBox(
                         width: pageWidth,
                         height: pageHeight,
-                        child:
-                            file.path.toLowerCase().endsWith('.svg')
-                                ? SvgPicture.file(file, fit: BoxFit.contain)
-                                : Image.file(file, fit: BoxFit.contain),
+                        child: isSvg && kIsWeb
+                            ? FutureBuilder<Uint8List>(
+                                future: file.readAsBytes(),
+                                builder: (context, snapshot) {
+                                  final bytes = snapshot.data;
+                                  if (bytes == null) {
+                                    return const Center(
+                                      child: CircularProgressIndicator(),
+                                    );
+                                  }
+                                  return SvgPicture.memory(
+                                    bytes,
+                                    fit: BoxFit.contain,
+                                  );
+                                },
+                              )
+                            : isSvg
+                            ? SvgPicture.string(
+                                file.readAsBytesSync().toString(),
+                                fit: BoxFit.contain,
+                              )
+                            : Image.memory(
+                                file.readAsBytesSync(),
+                                fit: BoxFit.contain,
+                              ),
                       );
                     } else if (verses.isNotEmpty) {
                       pageContent = _UthmaniTextPage(
@@ -2008,7 +2038,7 @@ class _UthmaniTextPage extends StatelessWidget {
                       text: verse.arabic,
                       style: TextStyle(
                         color: tokens.textPrimary,
-                        fontFamily: 'Noto Naskh Arabic',
+                        fontFamily: MizanFonts.arabic,
                         fontSize: size,
                         height: 2.0,
                         fontWeight: FontWeight.w500,
@@ -2018,7 +2048,7 @@ class _UthmaniTextPage extends StatelessWidget {
                       text: '  \u06DD${_arabicIndicNumber(verse.ayah)}  ',
                       style: TextStyle(
                         color: tokens.primary,
-                        fontFamily: 'Noto Naskh Arabic',
+                        fontFamily: MizanFonts.arabic,
                         fontSize: size * 0.72,
                         height: 2.0,
                         fontWeight: FontWeight.w700,
@@ -2188,7 +2218,7 @@ class _QuranSettingsSheetState extends State<_QuranSettingsSheet> {
               'Quran settings',
               style: TextStyle(
                 color: tokens.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 24,
                 fontWeight: FontWeight.w800,
               ),
@@ -2377,7 +2407,7 @@ class _ReflectionSheetState extends State<_ReflectionSheet> {
           'Reflect on ${widget.verse.key}',
           style: TextStyle(
             color: context.colors.textPrimary,
-            fontFamily: 'Georgia',
+            fontFamily: MizanFonts.serif,
             fontSize: 23,
             fontWeight: FontWeight.w800,
           ),

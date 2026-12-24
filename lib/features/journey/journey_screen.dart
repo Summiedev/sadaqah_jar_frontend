@@ -20,6 +20,7 @@ import 'quran/quran_screen.dart';
 import 'quran/quran_data.dart';
 import 'reflection_action_suggestion.dart';
 import '../../widgets/mizan_async_state.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class JourneyScreen extends StatefulWidget {
   const JourneyScreen({
@@ -161,7 +162,7 @@ class _JourneyScreenState extends State<JourneyScreen>
                 title: const Text(
                   'Journey',
                   style: TextStyle(
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -493,7 +494,11 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     if (_loading) {
-      return const MizanLoadingState(label: 'Loading your reflections...');
+      return const MizanSkeletonList(
+        itemCount: 4,
+        itemHeight: 76,
+        label: 'Loading your reflections',
+      );
     }
     if (_error != null && _items.isEmpty) {
       return MizanErrorState(
@@ -511,6 +516,7 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
             title: 'A quiet place for your notes',
             message:
                 'Write what you noticed, learned, or want to carry with you.',
+            prompt: 'One honest line is enough to begin.',
           ),
           Positioned(
             right: 20,
@@ -767,7 +773,7 @@ class _ReflectionTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1200,7 +1206,7 @@ class _DhikrTile extends StatelessWidget {
               item.transliteration,
               style: TextStyle(
                 color: colors.primary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontStyle: FontStyle.italic,
                 fontSize: 16,
               ),
@@ -1300,7 +1306,11 @@ class _ReadingTabState extends State<_ReadingTab> {
       future: _booksFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const MizanLoadingState(label: 'Loading your library...');
+          return const MizanSkeletonList(
+            itemCount: 4,
+            itemHeight: 108,
+            label: 'Loading your library',
+          );
         }
         if (snapshot.hasError) {
           return MizanErrorState(
@@ -1316,6 +1326,7 @@ class _ReadingTabState extends State<_ReadingTab> {
             icon: Icons.menu_book_outlined,
             title: 'No books available yet',
             message: 'New books will appear here as they are added.',
+            prompt: 'Your shelf is being prepared.',
           );
         }
         return ListView.separated(
@@ -1400,7 +1411,7 @@ class _ReadingTile extends StatelessWidget {
                 book.title,
                 style: TextStyle(
                   color: colors.textPrimary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1410,7 +1421,7 @@ class _ReadingTile extends StatelessWidget {
                 book.author,
                 style: TextStyle(
                   color: colors.primary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontSize: 14,
                   fontStyle: FontStyle.italic,
                 ),
@@ -1466,7 +1477,11 @@ class _SavedTabState extends State<_SavedTab> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const MizanLoadingState(label: 'Loading saved items...');
+          return const MizanSkeletonList(
+            itemCount: 4,
+            itemHeight: 72,
+            label: 'Loading saved items',
+          );
         }
         if (snapshot.hasError) {
           return MizanErrorState(
@@ -1481,6 +1496,7 @@ class _SavedTabState extends State<_SavedTab> {
             icon: Icons.bookmark_border_rounded,
             title: 'No saved items yet',
             message: 'Explore adhkar and reflections to build your collection.',
+            prompt: 'Save the one you return to most.',
           );
         }
         return ListView.separated(
@@ -1611,7 +1627,11 @@ class _HistorialTabState extends State<_HistorialTab> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const MizanLoadingState(label: 'Loading your history...');
+          return const MizanSkeletonList(
+            itemCount: 6,
+            itemHeight: 72,
+            label: 'Loading your history',
+          );
         }
         final loaded = snapshot.data;
         if (snapshot.hasError || loaded == null) {
@@ -1678,12 +1698,13 @@ class _HistorialTabState extends State<_HistorialTab> {
               physics: const AlwaysScrollableScrollPhysics(),
               children: const [
                 SizedBox(
-                  height: 420,
+                  height: 460,
                   child: MizanEmptyState(
                     icon: Icons.history_rounded,
                     title: 'Your journey starts here',
                     message:
                         'Your reflections, Quran reading, Salah, Adhkar, Sadaqah, goals and family activity will appear here.',
+                    prompt: 'Give one small thing today.',
                   ),
                 ),
               ],
@@ -2272,7 +2293,7 @@ class _ReaderPage extends StatelessWidget {
             data.title,
             style: TextStyle(
               color: colors.textPrimary,
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
               fontSize: 32,
               height: 1.18,
               fontWeight: FontWeight.w700,
@@ -2293,7 +2314,7 @@ class _ReaderPage extends StatelessWidget {
             data.body,
             style: TextStyle(
               color: colors.textPrimary,
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
               fontSize: 19,
               height: 1.8,
             ),
@@ -2482,7 +2503,7 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                           'A page for today',
                           style: TextStyle(
                             color: colors.textPrimary,
-                            fontFamily: 'Georgia',
+                            fontFamily: MizanFonts.serif,
                             fontSize: 25,
                             height: 1.12,
                             fontWeight: FontWeight.w700,
@@ -2560,7 +2581,7 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                       textCapitalization: TextCapitalization.sentences,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 19,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2856,7 +2877,7 @@ class _ReflectionDetailPageState extends State<_ReflectionDetailPage> {
                       onChanged: (_) => setState(() {}),
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 30,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2868,7 +2889,7 @@ class _ReflectionDetailPageState extends State<_ReflectionDetailPage> {
                       _titleController.text,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 30,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2905,7 +2926,7 @@ class _ReflectionDetailPageState extends State<_ReflectionDetailPage> {
                       _bodyController.text,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 19,
                         height: 1.8,
                       ),

@@ -8,6 +8,7 @@ import '../../widgets/mizan_async_state.dart';
 import 'family_models.dart';
 import 'family_theme.dart';
 import '../../core/theme/theme_extensions.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class PrayerRequestsScreen extends StatefulWidget {
   const PrayerRequestsScreen({required this.id, super.key});
@@ -286,7 +287,11 @@ class _PrayerRequestsScreenState extends State<PrayerRequestsScreen> {
 
   Widget _buildBody() {
     if (_loading && _requests.isEmpty) {
-      return const MizanLoadingState(label: 'Loading prayer requests...');
+      return const MizanSkeletonList(
+        itemCount: 4,
+        itemHeight: 88,
+        label: 'Loading prayer requests',
+      );
     }
     if (_error != null && _requests.isEmpty) {
       return MizanErrorState(
@@ -301,6 +306,7 @@ class _PrayerRequestsScreenState extends State<PrayerRequestsScreen> {
         message:
             'Support one another through du\'a. Share a request and let your family hold you close.',
         icon: Icons.favorite_border_outlined,
+        prompt: 'Ask your family to pray with you.',
       );
     }
     return ListView.separated(
@@ -601,7 +607,7 @@ class _PrayerRepliesSheetState extends State<_PrayerRepliesSheet> {
             Text(
               'Written duas',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 21,
                 fontWeight: FontWeight.w700,
                 color: colors.textPrimary,

@@ -6,6 +6,7 @@ import '../../core/theme/theme_extensions.dart';
 import '../../widgets/mizan_async_state.dart';
 import 'family_models.dart';
 import 'family_theme.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class SharedGoalsScreen extends StatefulWidget {
   const SharedGoalsScreen({required this.id, super.key});
@@ -79,7 +80,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen> {
             title: Text(
               'New Goal',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 19,
                 fontWeight: FontWeight.w700,
                 color: ctx.colors.textPrimary,
@@ -223,6 +224,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen> {
                   message:
                       'Create a gentle intention your family can grow toward, together.',
                   icon: Icons.flag_outlined,
+                  prompt: 'Set one intention together.',
                 ),
               )
             else
@@ -281,7 +283,7 @@ class _GoalCard extends StatelessWidget {
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: colors.textPrimary,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -301,7 +303,7 @@ class _GoalCard extends StatelessWidget {
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: goal.accent,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                 ),
               ),
             ],

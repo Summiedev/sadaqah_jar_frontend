@@ -7,6 +7,25 @@ bool motionEnabled(BuildContext context) =>
     !MediaQuery.of(context).disableAnimations &&
     !MediaQuery.of(context).accessibleNavigation;
 
+/// Flutter does not change the pointer for custom tap targets, so every
+/// hand-rolled button reads as "dead" on web. Wrap interactive custom widgets
+/// in this.
+class ClickableCursor extends StatelessWidget {
+  const ClickableCursor({super.key, required this.child, this.enabled = true});
+
+  final Widget child;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: child,
+    );
+  }
+}
+
 class PressableSpring extends StatefulWidget {
   const PressableSpring({
     super.key,
@@ -25,21 +44,29 @@ class PressableSpring extends StatefulWidget {
 
 class _PressableSpringState extends State<PressableSpring> {
   bool _pressed = false;
+  bool _hovered = false;
   @override
   Widget build(BuildContext context) {
     final enabled = motionEnabled(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      onTapDown:
-          widget.onTap == null ? null : (_) => setState(() => _pressed = true),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTapUp: (_) => setState(() => _pressed = false),
-      child: AnimatedScale(
-        scale: enabled && _pressed ? widget.scale : 1,
-        duration: Duration(milliseconds: _pressed ? 90 : 220),
-        curve: _pressed ? Curves.easeOut : Curves.easeOutCubic,
-        child: widget.child,
+    return ClickableCursor(
+      enabled: widget.onTap != null,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onTapDown:
+              widget.onTap == null ? null : (_) => setState(() => _pressed = true),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTapUp: (_) => setState(() => _pressed = false),
+          child: AnimatedScale(
+            scale: enabled && _pressed ? widget.scale : (_hovered && enabled ? 1.012 : 1),
+            duration: Duration(milliseconds: _pressed ? 90 : 220),
+            curve: _pressed ? Curves.easeOut : Curves.easeOutCubic,
+            child: widget.child,
+          ),
+        ),
       ),
     );
   }

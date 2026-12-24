@@ -78,7 +78,12 @@ class _AdminBroadcastsScreenState extends State<AdminBroadcastsScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const MizanLoadingState(label: 'Loading broadcasts...');
+            return const MizanSkeletonList(
+              itemCount: 4,
+              itemHeight: 88,
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 16),
+              label: 'Loading broadcasts',
+            );
           }
           if (snapshot.hasError) {
             return MizanErrorState(

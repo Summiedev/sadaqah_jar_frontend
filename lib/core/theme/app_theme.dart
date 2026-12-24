@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'design_tokens.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 // ─────────────────────────────────────────────────────────────
 // MIZAN · CANONICAL DESIGN TOKENS
@@ -407,7 +408,7 @@ ThemeData _buildMizanTheme(MizanColors colors, Brightness brightness) {
         color: colors.textPrimary,
         fontSize: 22,
         fontWeight: FontWeight.w800,
-        fontFamily: 'Georgia',
+        fontFamily: MizanFonts.serif,
         height: 1.18,
       ),
       toolbarHeight: 60,
@@ -428,13 +429,13 @@ ThemeData _buildMizanTheme(MizanColors colors, Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       titleTextStyle: TextStyle(
         color: colors.textPrimary,
-        fontFamily: 'Georgia',
+        fontFamily: MizanFonts.serif,
         fontSize: 20,
         fontWeight: FontWeight.w800,
       ),
       contentTextStyle: TextStyle(
         color: colors.textSecondary,
-        fontFamily: 'Georgia',
+        fontFamily: MizanFonts.serif,
         fontSize: 14,
         height: 1.45,
       ),
@@ -652,7 +653,7 @@ ThemeData _buildMizanTheme(MizanColors colors, Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       textStyle: TextStyle(
         color: colors.textPrimary,
-        fontFamily: 'Georgia',
+        fontFamily: MizanFonts.serif,
         fontSize: 14,
       ),
       shape: RoundedRectangleBorder(
@@ -665,13 +666,13 @@ ThemeData _buildMizanTheme(MizanColors colors, Brightness brightness) {
       textColor: colors.textPrimary,
       titleTextStyle: TextStyle(
         color: colors.textPrimary,
-        fontFamily: 'Georgia',
+        fontFamily: MizanFonts.serif,
         fontSize: 15,
         fontWeight: FontWeight.w800,
       ),
       subtitleTextStyle: TextStyle(
         color: colors.textSecondary,
-        fontFamily: 'Georgia',
+        fontFamily: MizanFonts.serif,
         fontSize: 12.5,
         height: 1.35,
       ),
@@ -780,7 +781,7 @@ ThemeData _buildMizanTheme(MizanColors colors, Brightness brightness) {
 TextTheme _buildTextTheme(MizanColors colors) {
   return TextTheme(
     displayLarge: TextStyle(
-      fontFamily: 'Georgia',
+      fontFamily: MizanFonts.serif,
       color: colors.textPrimary,
       fontSize: 34,
       height: 1.08,
@@ -788,7 +789,7 @@ TextTheme _buildTextTheme(MizanColors colors) {
       letterSpacing: 0,
     ),
     headlineLarge: TextStyle(
-      fontFamily: 'Georgia',
+      fontFamily: MizanFonts.serif,
       color: colors.textPrimary,
       fontSize: 30,
       height: 1.12,
@@ -796,7 +797,7 @@ TextTheme _buildTextTheme(MizanColors colors) {
       letterSpacing: 0,
     ),
     headlineMedium: TextStyle(
-      fontFamily: 'Georgia',
+      fontFamily: MizanFonts.serif,
       color: colors.textPrimary,
       fontSize: 26,
       height: 1.16,
@@ -804,7 +805,7 @@ TextTheme _buildTextTheme(MizanColors colors) {
       letterSpacing: 0,
     ),
     headlineSmall: TextStyle(
-      fontFamily: 'Georgia',
+      fontFamily: MizanFonts.serif,
       color: colors.textPrimary,
       fontSize: 22,
       height: 1.2,
@@ -812,7 +813,7 @@ TextTheme _buildTextTheme(MizanColors colors) {
       letterSpacing: 0,
     ),
     titleLarge: TextStyle(
-      fontFamily: 'Georgia',
+      fontFamily: MizanFonts.serif,
       color: colors.textPrimary,
       fontSize: 20,
       height: 1.22,
@@ -820,7 +821,7 @@ TextTheme _buildTextTheme(MizanColors colors) {
       letterSpacing: 0,
     ),
     titleMedium: TextStyle(
-      fontFamily: 'Georgia',
+      fontFamily: MizanFonts.serif,
       color: colors.textPrimary,
       fontSize: 17,
       height: 1.3,
@@ -828,7 +829,7 @@ TextTheme _buildTextTheme(MizanColors colors) {
       letterSpacing: 0,
     ),
     titleSmall: TextStyle(
-      fontFamily: 'Georgia',
+      fontFamily: MizanFonts.serif,
       color: colors.textPrimary,
       fontSize: 15,
       height: 1.35,

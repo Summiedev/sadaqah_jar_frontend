@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../widgets/mizan_surface.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 // ─────────────────────────────────────────────────────────────
 // MIZAN · FAMILY - DESIGN TOKENS
@@ -37,7 +38,7 @@ const Color fShadowWarm = Color(0x1A8B6842);
 const EdgeInsets fScreenPad = MizanSpacing.screen;
 const double fRadius = MizanRadii.card;
 
-const TextStyle fSerif = TextStyle(fontFamily: 'Georgia', color: fWalnut);
+const TextStyle fSerif = TextStyle(fontFamily: MizanFonts.serif, color: fWalnut);
 
 // ─────────────────────────────────────────────────────────────
 // SOFT CARD
@@ -121,7 +122,7 @@ class MizanAvatar extends StatelessWidget {
         child: Text(
           _initials,
           style: TextStyle(
-            fontFamily: 'Georgia',
+            fontFamily: MizanFonts.serif,
             fontSize: size * 0.34,
             fontWeight: FontWeight.w700,
           color: avatarAccent,
@@ -212,7 +213,7 @@ class ScreenHeader extends StatelessWidget {
                     height: 1.1,
                     fontWeight: FontWeight.w700,
                     color: context.colors.textPrimary,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                   ),
                 ),
                 if (subtitle != null)

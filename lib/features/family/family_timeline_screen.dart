@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'family_models.dart';
 import 'family_theme.dart';
 import '../../core/theme/theme_extensions.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class ActivityTimelineScreen extends StatefulWidget {
   const ActivityTimelineScreen({required this.id, super.key});
@@ -213,7 +214,7 @@ class _EmptyTimeline extends StatelessWidget {
               fontSize: 19,
               fontWeight: FontWeight.w700,
               color: colors.textPrimary,
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
             ),
           ),
           const SizedBox(height: 8),

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/backend_api.dart';
 import '../../core/theme/theme_extensions.dart';
 import 'family_theme.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class InvitationsScreen extends StatefulWidget {
   const InvitationsScreen({this.id, super.key});
@@ -370,7 +371,7 @@ class _InvitationsScreenState extends State<InvitationsScreen>
             title: Text(
               'Create a room',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
                 color: ctx.colors.textPrimary,
@@ -643,7 +644,7 @@ class _InvitePanel extends StatelessWidget {
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: colors.textPrimary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                 ),
               ),
               const SizedBox(height: 4),
@@ -864,7 +865,7 @@ class _InviteSetupPanel extends StatelessWidget {
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: colors.textPrimary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                 ),
               ),
               const SizedBox(height: 8),
@@ -1153,7 +1154,7 @@ class _IncomingPanel extends StatelessWidget {
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: colors.textPrimary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                 ),
               ),
               SizedBox(height: 8),
@@ -1291,7 +1292,7 @@ class _PendingPanel extends StatelessWidget {
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 color: colors.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
               ),
             ),
             const SizedBox(height: 8),

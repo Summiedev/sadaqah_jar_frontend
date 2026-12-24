@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../widgets/mizan_async_state.dart';
 import '../../services/backend_api.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class AdminEvidenceScreen extends StatefulWidget {
   const AdminEvidenceScreen({super.key});
@@ -77,7 +78,7 @@ class _AdminEvidenceScreenState extends State<AdminEvidenceScreen> {
               title: Text(
                 evidence == null ? 'Add Evidence' : 'Edit Evidence',
                 style: const TextStyle(
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -258,7 +259,7 @@ class _AdminEvidenceScreenState extends State<AdminEvidenceScreen> {
             title: const Text(
               'Delete evidence?',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -308,7 +309,7 @@ class _AdminEvidenceScreenState extends State<AdminEvidenceScreen> {
       appBar: AppBar(
         title: const Text(
           'Evidence',
-          style: TextStyle(fontFamily: 'Georgia', fontWeight: FontWeight.w700),
+          style: TextStyle(fontFamily: MizanFonts.serif, fontWeight: FontWeight.w700),
         ),
         backgroundColor: colors.surface,
         foregroundColor: colors.textPrimary,

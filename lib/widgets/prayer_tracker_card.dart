@@ -1,13 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/prayer_countdown_service.dart';
 import '../services/backend_api.dart';
+import '../core/haptics.dart';
 import '../core/theme/design_tokens.dart';
 import '../core/theme/theme_extensions.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class PrayerTrackerCard extends StatefulWidget {
   const PrayerTrackerCard({super.key});
@@ -171,15 +172,17 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
       orElse: () => kPrayerTimesFallback[_prayerOrder.indexOf(name)],
     );
     if (!_isAvailable(name, time, DateTime.now())) {
-      HapticFeedback.vibrate();
+      MizanHaptics.blocked();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-            content: Text('$name prayer time has not arrived yet.'),
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(milliseconds: 1600),
+              content: Text('$name is at ${_formatTime(time)}.'),
+            ),
+          );
       }
       return;
     }
@@ -189,7 +192,7 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
       changed.remove(name);
     } else {
       changed.add(name);
-      HapticFeedback.lightImpact();
+      MizanHaptics.prayerTick();
     }
     if (!mounted) return;
     setState(() => _completed = changed);
@@ -242,7 +245,7 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontWeight: FontWeight.w700,
                     fontSize: 16,
                   ),
@@ -300,6 +303,7 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
                         name: p.name,
                         done: done,
                         available: available,
+                        timeLabel: _formatTime(p),
                         onTap: () => _toggle(p.name),
                         onLongPress: available ? () => _showOptions(p) : null,
                       ),
@@ -368,6 +372,7 @@ class _PrayerPill extends StatelessWidget {
     required this.available,
     required this.onTap,
     this.onLongPress,
+    this.timeLabel,
   });
 
   final String name;
@@ -376,49 +381,92 @@ class _PrayerPill extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
+  /// Local time of the prayer. Shown while the prayer is still ahead so the
+  /// card teaches the rule ("Asr · 3:42 PM") instead of silently refusing taps.
+  final String? timeLabel;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     // Semi-transparent when prayer time hasn't arrived yet.
-    final opacity = available ? 1.0 : 0.45;
+    final opacity = available ? 1.0 : 0.55;
+    final showTime = !available && !done && timeLabel != null;
 
     return Semantics(
       button: true,
       enabled: available,
-      label: available ? '$name prayer' : '$name prayer - not yet available',
+      checked: done,
+      label: available
+          ? '$name prayer${done ? ', completed' : ''}'
+          : '$name prayer not yet due${timeLabel == null ? '' : ', at $timeLabel'}',
       child: Opacity(
         opacity: opacity,
         child: GestureDetector(
-          onTap: available ? onTap : null,
+          // Taps stay enabled so the card can explain *why* nothing happened
+          // (haptic + message) rather than feeling broken.
+          onTap: onTap,
           onLongPress: onLongPress,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 250),
             curve: Curves.easeOut,
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
             decoration: BoxDecoration(
-              color: done ? colors.primary : colors.surface,
+              color: done
+                  ? colors.primary
+                  : available
+                  ? colors.surface
+                  : colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(MizanRadii.control),
               border: Border.all(
-                color: done ? colors.primary : colors.borderSubtle,
+                color: done
+                    ? colors.primary
+                    : available
+                    ? colors.borderSubtle
+                    : colors.border,
               ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  done ? Icons.check_circle : Icons.radio_button_unchecked,
-                  color: done ? colors.onPrimary : colors.primary,
+                  done
+                      ? Icons.check_circle
+                      : available
+                      ? Icons.radio_button_unchecked
+                      : Icons.schedule,
+                  color: done
+                      ? colors.onPrimary
+                      : available
+                      ? colors.primary
+                      : colors.textMuted,
                   size: 18,
                 ),
                 const SizedBox(height: 6),
                 Text(
                   name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: done ? colors.onPrimary : colors.textPrimary,
+                    color: done
+                        ? colors.onPrimary
+                        : available
+                        ? colors.textPrimary
+                        : colors.textSecondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (showTime)
+                  Text(
+                    timeLabel!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textMuted,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
               ],
             ),
           ),

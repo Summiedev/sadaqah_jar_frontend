@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'family_models.dart';
 import 'family_theme.dart';
 import '../../core/theme/theme_extensions.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 void showMemberProfile(BuildContext context, FamilyMember m) {
   showModalBottomSheet(
@@ -61,7 +62,7 @@ class _MemberSheet extends StatelessWidget {
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
                       color: colors.textPrimary,
-                      fontFamily: 'Georgia',
+                      fontFamily: MizanFonts.serif,
                     ),
                   ),
                   const SizedBox(height: 4),

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/backend_api.dart';
+import 'haptics.dart';
 
 class ActStore extends ChangeNotifier {
   static const _key = 'mizan.local_acts';
@@ -16,6 +17,12 @@ class ActStore extends ChangeNotifier {
 
   bool get loaded => _loaded;
   int get total => _acts.length;
+
+  /// Monotonic count of acts recorded from this screen/session. Widgets watch
+  /// this to replay the jar's settle animation when water is actually added.
+  int get recordedActs => _recordedActs;
+  int _recordedActs = 0;
+
   int get today =>
       _acts.where((act) {
         final stamp = DateTime.tryParse(act['created_at']?.toString() ?? '');
@@ -224,6 +231,8 @@ class ActStore extends ChangeNotifier {
 
   Future<void> add({required String type, String? note}) async {
     _insertLocalAct(type: type, note: note);
+    _recordedActs++;
+    MizanHaptics.actComplete();
 
     // Optimistically move the jar fill forward immediately. We only do this once
     // we already have a backend baseline (otherwise totalStars falls back to the
@@ -250,6 +259,8 @@ class ActStore extends ChangeNotifier {
   }) async {
     _lastKnownDone ??= _confirmedProgress;
     _optimisticDelta += 1;
+    _recordedActs++;
+    MizanHaptics.actComplete();
     notifyListeners();
     try {
       await BackendApi.instance.addJarStar(

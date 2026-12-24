@@ -40,6 +40,29 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     super.initState();
     _scrollController.addListener(_handleScroll);
     _loadPage();
+    // Opening the list means the user has seen what is waiting. Clear the
+    // count once so the bell/badge stops nagging instead of climbing forever
+    // for someone who reads in-app but never taps each row.
+    _clearUnreadOnOpen();
+  }
+
+  bool _unreadClearedOnOpen = false;
+
+  Future<void> _clearUnreadOnOpen() async {
+    if (_unreadClearedOnOpen) return;
+    _unreadClearedOnOpen = true;
+    try {
+      await BackendApi.instance.markAllNotificationsRead();
+      if (!mounted) return;
+      if (_unreadCount > 0) {
+        setState(() => _unreadCount = 0);
+      }
+      _notifyUnreadCount();
+    } catch (_) {
+      // Non-fatal: the list still works, the count simply stays until the
+      // user taps a row or "mark all read".
+      _unreadClearedOnOpen = false;
+    }
   }
 
   @override

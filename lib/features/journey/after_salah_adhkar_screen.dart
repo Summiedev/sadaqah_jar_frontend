@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../core/haptics.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../core/theme/theme_extensions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'after_salah_adhkar_data.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class AfterSalahAdhkarList extends ConsumerStatefulWidget {
   const AfterSalahAdhkarList({super.key});
@@ -103,7 +105,7 @@ class _AfterSalahAdhkarListState extends ConsumerState<AfterSalahAdhkarList> {
                           dua.transliteration,
                           style: TextStyle(
                             color: tokens.accent,
-                            fontFamily: 'Georgia',
+                            fontFamily: MizanFonts.serif,
                             fontStyle: FontStyle.italic,
                             fontSize: 15,
                             height: 1.5,
@@ -252,7 +254,10 @@ class _ToggleChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return InkWell(
-      onTap: onTap,
+      onTap: () {
+        MizanHaptics.adhkarBead();
+        onTap();
+      },
       borderRadius: BorderRadius.circular(99),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
@@ -295,7 +300,10 @@ class _Counter extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return InkWell(
-      onTap: onTap,
+      onTap: () {
+        MizanHaptics.adhkarBead();
+        onTap();
+      },
       borderRadius: BorderRadius.circular(99),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/theme_extensions.dart';
 import 'daily_verses.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class LockScreenRectangular extends StatelessWidget {
   const LockScreenRectangular({super.key, this.verse});
@@ -82,7 +83,7 @@ class LockScreenRectangular extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: colors.textPrimary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontSize: 16,
                   height: 1.28,
                   fontWeight: FontWeight.w800,
@@ -156,7 +157,7 @@ class LockScreenInline extends StatelessWidget {
                 fontSize: 13,
                 height: 1.35,
                 fontWeight: FontWeight.w700,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
               ),
             ),
           ),

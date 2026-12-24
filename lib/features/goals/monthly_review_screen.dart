@@ -8,6 +8,7 @@ import '../../core/theme/theme_extensions.dart';
 import '../../services/backend_api.dart';
 import '../../widgets/mizan_async_state.dart';
 import 'goal_providers.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class MonthlyReviewScreen extends ConsumerStatefulWidget {
   const MonthlyReviewScreen({super.key});
@@ -232,7 +233,7 @@ class _MonthlyReviewScreenState extends ConsumerState<MonthlyReviewScreen>
                               Text(
                                 'Your $_monthLabel review',
                                   style: TextStyle(
-                                  fontFamily: 'Georgia',
+                                  fontFamily: MizanFonts.serif,
                                   fontSize: 28,
                                   height: 1.1,
                                   fontWeight: FontWeight.w700,
@@ -558,7 +559,7 @@ class _StatCard extends StatelessWidget {
               color: context.colors.textPrimary,
               fontSize: 24,
               fontWeight: FontWeight.w700,
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
             ),
           ),
         ],

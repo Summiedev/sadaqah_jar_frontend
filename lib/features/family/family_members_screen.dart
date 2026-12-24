@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/backend_api.dart';
 import 'family_theme.dart';
 import '../../core/theme/theme_extensions.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class FamilyMembersScreen extends StatefulWidget {
   const FamilyMembersScreen({required this.id, super.key});
@@ -79,7 +80,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
             title: Text(
               'Remove member',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 19,
                 fontWeight: FontWeight.w700,
                 color: ctx.colors.textPrimary,
@@ -195,7 +196,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
               Text(
                 'Could not load members',
                 style: TextStyle(
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   color: colors.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.w700,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/design_tokens.dart';
 import '../core/theme/theme_extensions.dart';
+import 'motion.dart';
 
 /// The shared framed surface for repeatable Mizan content.
 ///
@@ -55,10 +56,13 @@ class MizanSurface extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(radius),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(radius),
-          onTap: onTap,
-          child: surface,
+        child: ClickableCursor(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(radius),
+            hoverColor: colors.primary.withValues(alpha: 0.05),
+            onTap: onTap,
+            child: surface,
+          ),
         ),
       ),
     );

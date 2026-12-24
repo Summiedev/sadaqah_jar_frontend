@@ -7,6 +7,7 @@ import '../../services/backend_api.dart';
 import '../../widgets/mizan_async_state.dart';
 import 'family_models.dart';
 import 'family_theme.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class FamilyReflectionsScreen extends StatefulWidget {
   const FamilyReflectionsScreen({required this.id, super.key});
@@ -198,7 +199,7 @@ class _FamilyReflectionsScreenState extends State<FamilyReflectionsScreen> {
               'Edit reflection',
               style: TextStyle(
                 color: context.colors.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
               ),
             ),
             content: TextField(
@@ -337,7 +338,11 @@ class _FamilyReflectionsScreenState extends State<FamilyReflectionsScreen> {
 
   Widget _buildBody() {
     if (_loading && _reflections.isEmpty) {
-      return const MizanLoadingState(label: 'Loading reflections...');
+      return const MizanSkeletonList(
+        itemCount: 4,
+        itemHeight: 88,
+        label: 'Loading reflections',
+      );
     }
     if (_error != null && _reflections.isEmpty) {
       return MizanErrorState(
@@ -358,6 +363,7 @@ class _FamilyReflectionsScreenState extends State<FamilyReflectionsScreen> {
               message:
                   'Share your first reflection with your family. No replies, only quiet encouragement.',
               icon: Icons.menu_book_outlined,
+              prompt: 'Share a line from today.',
             ),
           ],
         ),
@@ -831,7 +837,7 @@ class _FamilyReflectionCommentsSheetState
             Text(
               'Comments',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
                 color: colors.textPrimary,
@@ -842,7 +848,7 @@ class _FamilyReflectionCommentsSheetState
               widget.text,
               style: TextStyle(
                 color: colors.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 17,
                 height: 1.55,
               ),

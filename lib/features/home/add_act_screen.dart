@@ -11,6 +11,7 @@ import '../../core/theme/theme_extensions.dart';
 import '../../services/offline_action_queue.dart';
 import '../../services/queue_sync_service.dart';
 import '../../services/connectivity_service.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class AddActScreen extends ConsumerStatefulWidget {
   const AddActScreen({this.familyId, super.key});
@@ -233,7 +234,7 @@ class _AddActScreenState extends ConsumerState<AddActScreen> {
                                         Text(
                                           'Add today\'s sadaqah',
                                           style: TextStyle(
-                                            fontFamily: 'Georgia',
+                                            fontFamily: MizanFonts.serif,
                                             fontSize: 24,
                                             color: colors.textPrimary,
                                             fontWeight: FontWeight.w700,
@@ -713,7 +714,7 @@ class _Success extends StatelessWidget {
             Text(
               'Added to your jar',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 24,
                 color: colors.textPrimary,
                 fontWeight: FontWeight.w700,

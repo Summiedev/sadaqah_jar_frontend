@@ -7,6 +7,7 @@ import '../core/theme/theme_extensions.dart';
 import '../widgets/mizan_async_state.dart';
 import '../widgets/mizan_surface.dart';
 import '../services/backend_api.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class CharitiesListScreen extends StatefulWidget {
   const CharitiesListScreen({super.key});
@@ -35,7 +36,7 @@ class _CharitiesListScreenState extends State<CharitiesListScreen> {
           'Verified Donations',
           style: TextStyle(
             color: context.colors.textPrimary,
-            fontFamily: 'Georgia',
+            fontFamily: MizanFonts.serif,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -53,7 +54,11 @@ class _CharitiesListScreenState extends State<CharitiesListScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting)
-            return const MizanLoadingState(label: 'Loading donations...');
+            return const MizanSkeletonList(
+              itemCount: 4,
+              itemHeight: 96,
+              label: 'Loading donations',
+            );
           if (snapshot.hasError)
             return _EmptyState(
               icon: Icons.wifi_off_rounded,
@@ -166,7 +171,7 @@ class _DonationDetailsScreenState extends State<DonationDetailsScreen> {
               Text(
                 detail.displayTitle,
                 style: TextStyle(
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   color: context.colors.textPrimary,
                   fontSize: 28,
                   height: 1.15,
@@ -225,7 +230,7 @@ class _DonationDetailsScreenState extends State<DonationDetailsScreen> {
                 Text(
                   'Evidence Files',
                   style: TextStyle(
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     color: context.colors.textPrimary,
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
@@ -333,7 +338,7 @@ class _DonationCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontFamily: 'Georgia',
+                      fontFamily: MizanFonts.serif,
                       color: context.colors.textPrimary,
                       fontSize: 16,
                       height: 1.25,
@@ -455,7 +460,7 @@ class _DetailProgress extends StatelessWidget {
           Text(
             '${detail.currencySymbol}${raised.toStringAsFixed(0)} / ${detail.currencySymbol}${target.toStringAsFixed(0)}',
             style: TextStyle(
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
               color: context.colors.textPrimary,
               fontSize: 20,
               fontWeight: FontWeight.w800,
@@ -526,7 +531,7 @@ class _Section extends StatelessWidget {
           Text(
             title,
             style: TextStyle(
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
               color: context.colors.textPrimary,
               fontSize: 18,
               fontWeight: FontWeight.w800,
@@ -591,7 +596,7 @@ class _EmptyState extends StatelessWidget {
               title,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 color: colors.textPrimary,
                 fontSize: 18,
                 fontWeight: FontWeight.w800,

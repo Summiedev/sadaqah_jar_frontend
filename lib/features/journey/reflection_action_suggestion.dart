@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../home/add_act_screen.dart';
 import '../../services/backend_api.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 enum ReflectionActionKind { give, read, dua, forgive }
 
@@ -85,7 +86,7 @@ Future<void> showReflectionActionSuggestion(
                   suggestion.title,
                   style: TextStyle(
                     color: sheetContext.colors.textPrimary,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontSize: 21,
                     fontWeight: FontWeight.w700,
                   ),

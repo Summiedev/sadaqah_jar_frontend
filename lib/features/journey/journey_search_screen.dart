@@ -3,6 +3,7 @@ import '../../core/theme/design_tokens.dart';
 import '../../core/theme/theme_extensions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'journey_search_data.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class JourneySearchScreen extends StatefulWidget {
   const JourneySearchScreen({super.key, this.onResultSelected});
@@ -169,7 +170,7 @@ class _JourneySearchScreenState extends State<JourneySearchScreen> {
                   color: context.colors.textPrimary,
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                 ),
               ),
               const SizedBox(height: 12),
@@ -294,7 +295,7 @@ class _JourneySearchScreenState extends State<JourneySearchScreen> {
                         color: context.colors.textPrimary,
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -518,7 +519,7 @@ class _SearchResultTile extends StatelessWidget {
                 highlightedTitle,
                 style: TextStyle(
                   color: context.colors.textPrimary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
                   height: 1.3,

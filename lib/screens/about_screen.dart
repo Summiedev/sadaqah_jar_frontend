@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/design_tokens.dart';
 import '../core/theme/theme_extensions.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
@@ -42,7 +43,7 @@ class AboutScreen extends StatelessWidget {
                   Text(
                     'Mizan',
                     style: TextStyle(
-                      fontFamily: 'Georgia',
+                      fontFamily: MizanFonts.serif,
                       fontSize: 28,
                       fontWeight: FontWeight.w800,
                       color: colors.textPrimary,
@@ -68,7 +69,7 @@ class AboutScreen extends StatelessWidget {
                   Text(
                     'A quieter way to give.',
                     style: TextStyle(
-                      fontFamily: 'Georgia',
+                      fontFamily: MizanFonts.serif,
                       fontSize: 18,
                       fontStyle: FontStyle.italic,
                       color: colors.primary,

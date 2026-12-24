@@ -22,6 +22,8 @@ import 'about_screen.dart';
 import 'notification_preferences_screen.dart';
 import 'widgets_preview_screen.dart';
 import '../widgets/mizan_async_state.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
+import '../widgets/mizan_confirm_sheet.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key, required this.onLogout});
@@ -499,7 +501,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     'Appearance',
                     style: TextStyle(
                       color: tokens.textPrimary,
-                      fontFamily: 'Georgia',
+                      fontFamily: MizanFonts.serif,
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                     ),
@@ -1146,23 +1148,13 @@ class _EditGoalScreenState extends State<EditGoalScreen> {
       if (mounted) Navigator.of(context).pop();
       return;
     }
-    final discard = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('Discard changes?'),
-            content: const Text('Your goal changes have not been saved.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Keep editing'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Discard'),
-              ),
-            ],
-          ),
+    final discard = await showMizanConfirmSheet(
+      context,
+      title: 'Discard changes?',
+      message: 'Your goal changes have not been saved.',
+      confirmLabel: 'Discard',
+      cancelLabel: 'Keep editing',
+      isDestructive: true,
     );
     if (discard == true && mounted) Navigator.of(context).pop();
   }
@@ -1575,23 +1567,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (mounted) Navigator.of(context).pop();
       return;
     }
-    final discard = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('Discard changes?'),
-            content: const Text('Your profile changes have not been saved.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Keep editing'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Discard'),
-              ),
-            ],
-          ),
+    final discard = await showMizanConfirmSheet(
+      context,
+      title: 'Discard changes?',
+      message: 'Your profile changes have not been saved.',
+      confirmLabel: 'Discard',
+      cancelLabel: 'Keep editing',
+      isDestructive: true,
     );
     if (discard == true && mounted) Navigator.of(context).pop();
   }
@@ -1825,7 +1807,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             title: const Text(
               'Settings',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontWeight: FontWeight.w800,
               ),
             ),

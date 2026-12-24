@@ -5,6 +5,7 @@ import '../../services/backend_api.dart';
 import '../../core/theme/app_theme.dart';
 import 'family_theme.dart';
 import '../../core/theme/theme_extensions.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class FamilySettingsScreen extends StatefulWidget {
   const FamilySettingsScreen({required this.id, super.key});
@@ -101,7 +102,7 @@ class _FamilySettingsScreenState extends State<FamilySettingsScreen> {
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
                 color: ctx.colors.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
               ),
             ),
             content: Text(
@@ -311,7 +312,7 @@ class _FamilySettingsScreenState extends State<FamilySettingsScreen> {
               'Family permissions',
               style: TextStyle(
                 color: ctx.colors.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -448,7 +449,7 @@ class _CoverCard extends StatelessWidget {
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: context.colors.textPrimary,
-                      fontFamily: 'Georgia',
+                      fontFamily: MizanFonts.serif,
                     ),
                   ),
                 ],

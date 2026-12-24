@@ -9,6 +9,7 @@ import '../../core/theme/design_tokens.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../services/backend_api.dart';
 import 'goal_providers.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class GoalOnboardingScreen extends ConsumerStatefulWidget {
   const GoalOnboardingScreen({super.key});
@@ -198,7 +199,7 @@ class _GoalOnboardingScreenState extends ConsumerState<GoalOnboardingScreen> {
                     Text(
                       _title,
                       style: TextStyle(
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 30,
                         height: 1.1,
                         fontWeight: FontWeight.w700,
@@ -476,7 +477,7 @@ class _GoalOnboardingScreenState extends ConsumerState<GoalOnboardingScreen> {
                     title: Text(
                       'Custom goal',
                       style: TextStyle(
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 19,
                         fontWeight: FontWeight.w700,
                         color: ctx.colors.textPrimary,

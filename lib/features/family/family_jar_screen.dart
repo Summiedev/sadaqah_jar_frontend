@@ -11,6 +11,7 @@ import 'family_theme.dart';
 import '../../services/backend_api.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../services/websocket_service.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class FamilyJarScreen extends StatefulWidget {
   const FamilyJarScreen({required this.id, super.key});
@@ -185,7 +186,7 @@ class _FamilyJarScreenState extends State<FamilyJarScreen>
                 Text(
                   'How would you like to add it?',
                   style: TextStyle(
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     color: context.colors.textPrimary,
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
@@ -264,7 +265,7 @@ class _FamilyJarScreenState extends State<FamilyJarScreen>
                   color: colors.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                 ),
               ),
               const SizedBox(height: 8),
@@ -292,7 +293,7 @@ class _FamilyJarScreenState extends State<FamilyJarScreen>
                   color: colors.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                 ),
               ),
               const SizedBox(height: 8),
@@ -436,7 +437,7 @@ class _JarAppBar extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
              style: TextStyle(
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
               fontSize: 18,
               fontWeight: FontWeight.w700,
                color: context.colors.textPrimary,
@@ -659,7 +660,7 @@ class _SharedIntentionSectionState extends State<_SharedIntentionSection> {
                 'My private contribution',
                 style: TextStyle(
                   color: sheetContext.colors.textPrimary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
                 ),
@@ -790,7 +791,7 @@ class _SharedIntentionSectionState extends State<_SharedIntentionSection> {
                   intention['title']?.toString() ?? '',
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontSize: 19,
                     fontWeight: FontWeight.w700,
                   ),
@@ -891,7 +892,7 @@ class _GoalHero extends StatelessWidget {
                 Text(
                   '$percentage%',
                   style: TextStyle(
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                      color: colors.textPrimary,
                     fontSize: compact ? 28 : 31,
                     height: 1.0,
@@ -1105,7 +1106,7 @@ class _MilestoneCard extends StatelessWidget {
               Text(
                 goal['title']?.toString() ?? 'Goal',
                  style: TextStyle(
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontWeight: FontWeight.w700,
                    color: colors.textPrimary,
                   fontSize: 16,
@@ -1236,7 +1237,7 @@ class _ActivityState extends State<_Activity> {
           Text(
             'Family activity',
             style: TextStyle(
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
               fontSize: 23,
               color: colors.textPrimary,
               fontWeight: FontWeight.w700,
@@ -1266,7 +1267,7 @@ class _ActivityState extends State<_Activity> {
         Text(
           'Family activity',
           style: TextStyle(
-            fontFamily: 'Georgia',
+            fontFamily: MizanFonts.serif,
             fontSize: 23,
             color: colors.textPrimary,
             fontWeight: FontWeight.w700,
@@ -1389,7 +1390,7 @@ class _Together extends StatelessWidget {
         Text(
           'Together',
           style: TextStyle(
-            fontFamily: 'Georgia',
+            fontFamily: MizanFonts.serif,
             fontSize: 23,
             color: colors.textPrimary,
             fontWeight: FontWeight.w700,
@@ -1566,7 +1567,7 @@ class _SectionTitle extends StatelessWidget {
     return Text(
       title,
       style: TextStyle(
-        fontFamily: 'Georgia',
+        fontFamily: MizanFonts.serif,
         fontSize: 19,
         color: colors.textPrimary,
         fontWeight: FontWeight.w700,

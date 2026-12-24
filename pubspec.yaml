@@ -95,6 +95,18 @@ flutter:
   assets:
     - lib/assets/images/
 
+  fonts:
+    # Bundled so headings and Arabic text render identically on iOS, Android,
+    # web and desktop. `Georgia` is only present on Apple platforms and
+    # `Noto Naskh Arabic` only on some Android builds, so relying on either
+    # made three users see three different apps.
+    - family: MizanSerif
+      fonts:
+        - asset: assets/fonts/MizanSerif.ttf
+    - family: MizanArabic
+      fonts:
+        - asset: assets/fonts/MizanArabic.ttf
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

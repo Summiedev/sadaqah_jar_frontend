@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../family/family_theme.dart' show FamilyJarView;
 import '../../core/act_store.dart';
+import '../../core/haptics.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../core/animations.dart';
@@ -16,7 +17,11 @@ import '../../services/queue_sync_service.dart';
 import '../../widgets/sync_status_banner.dart';
 import '../../widgets/prayer_tracker_card.dart';
 import '../../widgets/notification_action_button.dart';
+import '../../widgets/mizan_confirm_sheet.dart';
+import '../../widgets/jar_motion.dart';
+import '../../widgets/share_card.dart';
 import '../journey/quran/quran_data.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key, this.openSadaqah = false});
@@ -512,7 +517,7 @@ class _PremiumHomeHeaderState extends State<_PremiumHomeHeader> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: primary,
-                            fontFamily: 'Georgia',
+                            fontFamily: MizanFonts.serif,
                             fontSize: 16.5,
                             fontWeight: FontWeight.w700,
                             height: 1.0,
@@ -679,7 +684,7 @@ class _HomeHeaderState extends State<_HomeHeader> {
                       display,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         fontSize: 19,
                         fontWeight: FontWeight.w700,
                         height: 1.05,
@@ -872,6 +877,9 @@ class _JarHero extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final acts = ref.watch(actStoreProvider);
     final goalTitle = acts.goalTitle;
+    // Bumps once per recorded act, so the jar's bounce + ripple replay when
+    // water is actually added (a goal edit just animates to the new level).
+    final jarTrigger = acts.recordedActs;
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final heroBg = dark ? colors.surfaceElevated : colors.textPrimary;
@@ -964,7 +972,7 @@ class _JarHero extends ConsumerWidget {
                               '${(value * 100).round()}% filled',
                               style: TextStyle(
                                 color: heroPrimaryText,
-                                fontFamily: 'Georgia',
+                                fontFamily: MizanFonts.serif,
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -1024,6 +1032,37 @@ class _JarHero extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if (ref.watch(actStoreProvider).today > 0) ...[
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton.icon(
+                          onPressed: () {
+                            MizanHaptics.tap();
+                            showShareCard(
+                              context,
+                              ShareCardData.fromStore(
+                                ref.read(actStoreProvider),
+                                goalTitle: goalTitle,
+                              ),
+                            );
+                          },
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.accent,
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.ios_share_rounded, size: 14),
+                          label: const Text(
+                            'Share today',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1059,7 +1098,19 @@ class _JarHero extends ConsumerWidget {
                           ),
                     ),
                     ExcludeSemantics(
-                      child: FamilyJarView(fill: progress, size: 88, glow: .9),
+                      child: JarSettleOverlay(
+                        trigger: jarTrigger,
+                        rippleColor: colors.accent,
+                        sheenColor: colors.accent,
+                        child: JarWaterBounce(
+                          trigger: jarTrigger,
+                          child: FamilyJarView(
+                            fill: progress,
+                            size: 88,
+                            glow: .9,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1130,27 +1181,13 @@ Future<void> _showEditGoal(BuildContext context, WidgetRef ref) async {
                 }
 
                 Future<void> complete() async {
-                  final confirmed = await showDialog<bool>(
-                    context: sheetContext,
-                    builder:
-                        (dialogContext) => AlertDialog(
-                          title: const Text('Complete this goal?'),
-                          content: const Text(
-                            'Your progress will stay in goal history, and you can choose another goal afterwards.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed:
-                                  () => Navigator.of(dialogContext).pop(false),
-                              child: const Text('Keep goal'),
-                            ),
-                            FilledButton(
-                              onPressed:
-                                  () => Navigator.of(dialogContext).pop(true),
-                              child: const Text('Complete'),
-                            ),
-                          ],
-                        ),
+                  final confirmed = await showMizanConfirmSheet(
+                    sheetContext,
+                    title: 'Complete this goal?',
+                    message:
+                        'Your progress will stay in goal history, and you can choose another goal afterwards.',
+                    confirmLabel: 'Complete',
+                    cancelLabel: 'Keep goal',
                   );
                   if (confirmed != true || !sheetContext.mounted || saving)
                     return;
@@ -1184,27 +1221,12 @@ Future<void> _showEditGoal(BuildContext context, WidgetRef ref) async {
                     );
                     return;
                   }
-                  final confirmed = await showDialog<bool>(
-                    context: sheetContext,
-                    builder:
-                        (dialogContext) => AlertDialog(
-                          title: const Text('Replace this goal?'),
-                          content: const Text(
-                            'The current goal will remain in your history and this will become your new active goal.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed:
-                                  () => Navigator.of(dialogContext).pop(false),
-                              child: const Text('Cancel'),
-                            ),
-                            FilledButton(
-                              onPressed:
-                                  () => Navigator.of(dialogContext).pop(true),
-                              child: const Text('Replace'),
-                            ),
-                          ],
-                        ),
+                  final confirmed = await showMizanConfirmSheet(
+                    sheetContext,
+                    title: 'Replace this goal?',
+                    message:
+                        'The current goal will remain in your history and this will become your new active goal.',
+                    confirmLabel: 'Replace',
                   );
                   if (confirmed != true || !sheetContext.mounted || saving)
                     return;
@@ -1254,7 +1276,7 @@ Future<void> _showEditGoal(BuildContext context, WidgetRef ref) async {
                         const Text(
                           'Edit goal',
                           style: TextStyle(
-                            fontFamily: 'Georgia',
+                            fontFamily: MizanFonts.serif,
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
                           ),
@@ -1431,7 +1453,7 @@ class _SectionHeading extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        fontFamily: 'Georgia',
+        fontFamily: MizanFonts.serif,
         fontSize: 21,
         color: context.colors.textPrimary,
         fontWeight: FontWeight.w700,
@@ -1630,7 +1652,7 @@ class _TodaysGentleActs extends StatelessWidget {
                 color: bodyColor,
                 fontSize: 15.5,
                 height: 1.55,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -2053,7 +2075,7 @@ class _RhythmOfTheDayCardState extends State<_RhythmOfTheDayCard>
                     _title,
                     style: TextStyle(
                       color: titleColor,
-                      fontFamily: 'Georgia',
+                      fontFamily: MizanFonts.serif,
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                       height: 1.3,
@@ -2420,7 +2442,7 @@ class _TodaysReflectionState extends State<_TodaysReflection> {
                   verse.body,
                   style: TextStyle(
                     color: bodyColor,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontSize: 16,
                     height: 1.5,
                     fontWeight: FontWeight.w700,
@@ -2589,7 +2611,7 @@ class _VerseReflectionSheetState extends State<_VerseReflectionSheet> {
             Text(
               'Reflect on ${widget.verse.source}',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 21,
                 fontWeight: FontWeight.w700,
                 color: titleColor,
@@ -2602,7 +2624,7 @@ class _VerseReflectionSheetState extends State<_VerseReflectionSheet> {
               widget.verse.body,
               style: TextStyle(
                 color: bodyColor,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 16,
                 height: 1.5,
                 fontWeight: FontWeight.w700,
@@ -2691,7 +2713,7 @@ class _ArabicText extends StatelessWidget {
           fontSize: fontSize,
           height: 1.9,
           fontFamilyFallback: const [
-            'Noto Naskh Arabic',
+            MizanFonts.arabic,
             'Noto Sans Arabic',
             'Arial Unicode MS',
             'Tahoma',

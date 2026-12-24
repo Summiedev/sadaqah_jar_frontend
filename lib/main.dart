@@ -57,6 +57,7 @@ import 'services/local_reminder_service.dart';
 import 'services/location_service.dart';
 import 'services/notification_route_resolver.dart';
 import 'services/streak_progress_widget_service.dart';
+import 'core/theme/mizan_text_scale.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 
@@ -651,10 +652,16 @@ class _MizanAppState extends ConsumerState<MizanApp>
       backButtonDispatcher: _backButtonDispatcher,
       scaffoldMessengerKey: _rootScaffoldMessengerKey,
       builder: (context, child) {
-        return BroadcastHost(
-          navigatorKey: _rootNavigatorKey,
-          onDeepLink: (path) => router.push(path),
-          child: child ?? const SizedBox.shrink(),
+        // Clamp system text scaling once, at the root, so every screen
+        // inherits a sane range instead of clipping inside fixed-height rows.
+        return MediaQuery.withClampedTextScaling(
+          minScaleFactor: MizanTextScale.min,
+          maxScaleFactor: MizanTextScale.max,
+          child: BroadcastHost(
+            navigatorKey: _rootNavigatorKey,
+            onDeepLink: (path) => router.push(path),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
     );

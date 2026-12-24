@@ -10,6 +10,7 @@ import '../../core/theme/design_tokens.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../services/backend_api.dart';
 import '../../services/book_offline_store.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class BookReaderScreen extends StatefulWidget {
   const BookReaderScreen({
@@ -155,7 +156,7 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
-            fontFamily: 'Georgia',
+            fontFamily: MizanFonts.serif,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -504,7 +505,7 @@ class _ChapterBookState extends State<_ChapterBook> {
                   chapter.title,
                   style: TextStyle(
                     color: context.colors.textPrimary,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontSize: 26,
                     height: 1.3,
                     fontWeight: FontWeight.w700,
@@ -526,7 +527,7 @@ class _ChapterBookState extends State<_ChapterBook> {
                   chapter.content ?? '',
                   style: TextStyle(
                     color: context.colors.textPrimary,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontSize: 19,
                     height: 1.9,
                   ),
@@ -628,7 +629,7 @@ class _ReaderState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: context.colors.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
               ),

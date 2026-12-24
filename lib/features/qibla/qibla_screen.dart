@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../services/location_service.dart';
 import '../../services/qibla_service.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class QiblaScreen extends ConsumerStatefulWidget {
   const QiblaScreen({super.key});
@@ -188,7 +189,7 @@ class _QiblaHeroCard extends StatelessWidget {
                   'Qibla Finder',
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
                     height: 1.1,

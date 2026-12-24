@@ -11,6 +11,8 @@ import '../../core/animations.dart';
 import '../../core/theme/theme_extensions.dart';
 import 'family_models.dart';
 import 'family_theme.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
+import '../../widgets/mizan_confirm_sheet.dart';
 
 class FamilyScreen extends ConsumerStatefulWidget {
   const FamilyScreen({super.key});
@@ -82,23 +84,13 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
     BuildContext dialogContext, {
     required String message,
   }) async {
-    final discard = await showDialog<bool>(
-      context: dialogContext,
-      builder:
-          (confirmContext) => AlertDialog(
-            title: const Text('Discard changes?'),
-            content: Text(message),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(confirmContext).pop(false),
-                child: const Text('Keep editing'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(confirmContext).pop(true),
-                child: const Text('Discard'),
-              ),
-            ],
-          ),
+    final discard = await showMizanConfirmSheet(
+      dialogContext,
+      title: 'Discard changes?',
+      message: message,
+      confirmLabel: 'Discard',
+      cancelLabel: 'Keep editing',
+      isDestructive: true,
     );
     if (discard == true && dialogContext.mounted) {
       Navigator.of(dialogContext).pop();
@@ -133,7 +125,7 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
                       title: Text(
                         'Create a family jar',
                         style: TextStyle(
-                          fontFamily: 'Georgia',
+                          fontFamily: MizanFonts.serif,
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
                           color: ctx.colors.textPrimary,
@@ -220,7 +212,7 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
                 title: Text(
                   'Family jar created!',
                   style: TextStyle(
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
                     color: ctx.colors.textPrimary,
@@ -254,7 +246,7 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
                             child: Text(
                               inviteCode,
                               style: TextStyle(
-                                fontFamily: 'Georgia',
+                                fontFamily: MizanFonts.serif,
                                 fontSize: 22,
                                 fontWeight: FontWeight.w800,
                                 color: ctx.colors.textPrimary,
@@ -332,7 +324,7 @@ class _FamilyScreenState extends ConsumerState<FamilyScreen> {
               title: Text(
                 'Join a family jar',
                 style: TextStyle(
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
                   color: ctx.colors.textPrimary,
@@ -685,7 +677,7 @@ class _ErrorState extends StatelessWidget {
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 color: tokens.textPrimary,
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
               ),
             ),
             const SizedBox(height: 8),
@@ -797,7 +789,7 @@ class _JarCard extends StatelessWidget {
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
                             color: tokens.textPrimary,
-                            fontFamily: 'Georgia',
+                            fontFamily: MizanFonts.serif,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -952,7 +944,7 @@ class _EmptyFamily extends StatelessWidget {
               fontSize: 20,
               fontWeight: FontWeight.w700,
               color: colors.textPrimary,
-              fontFamily: 'Georgia',
+              fontFamily: MizanFonts.serif,
             ),
           ),
           const SizedBox(height: 8),

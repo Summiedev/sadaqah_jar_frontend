@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/haptics.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../core/theme/theme_extensions.dart';
 import 'others_adhkar_data.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class OthersAdhkarList extends ConsumerStatefulWidget {
   const OthersAdhkarList({super.key});
@@ -110,7 +112,7 @@ class _OthersAdhkarListState extends ConsumerState<OthersAdhkarList> {
                           dua.displayTransliteration,
                           style: TextStyle(
                             color: tokens.accent,
-                            fontFamily: 'Georgia',
+                            fontFamily: MizanFonts.serif,
                             fontStyle: FontStyle.italic,
                             fontSize: 15,
                             height: 1.5,
@@ -315,7 +317,10 @@ class _Counter extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.colors;
     return InkWell(
-      onTap: onTap,
+      onTap: () {
+        MizanHaptics.adhkarBead();
+        onTap();
+      },
       borderRadius: BorderRadius.circular(MizanRadii.control),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),

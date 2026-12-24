@@ -7,6 +7,7 @@ import '../../services/backend_api.dart';
 import '../../services/book_offline_store.dart';
 import '../../widgets/mizan_async_state.dart';
 import 'book_reader_screen.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class BooksListScreen extends ConsumerStatefulWidget {
   const BooksListScreen({super.key});
@@ -60,7 +61,7 @@ class _BooksListScreenState extends ConsumerState<BooksListScreen> {
           'Library',
           style: TextStyle(
             color: context.colors.textPrimary,
-            fontFamily: 'Georgia',
+            fontFamily: MizanFonts.serif,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -79,7 +80,11 @@ class _BooksListScreenState extends ConsumerState<BooksListScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const MizanLoadingState(label: 'Loading your library...');
+            return const MizanSkeletonList(
+              itemCount: 4,
+              itemHeight: 108,
+              label: 'Loading your library',
+            );
           }
           if (snapshot.hasError) {
             return MizanErrorState(
@@ -94,6 +99,7 @@ class _BooksListScreenState extends ConsumerState<BooksListScreen> {
               icon: Icons.menu_book_outlined,
               title: 'No books available yet',
               message: 'New books will appear here when they are published.',
+              prompt: 'Your shelf is being prepared.',
             );
           }
           return ListView.separated(
@@ -171,7 +177,7 @@ class _BooksListScreenState extends ConsumerState<BooksListScreen> {
                                 book.title,
                                 style: TextStyle(
                                   color: context.colors.textPrimary,
-                                  fontFamily: 'Georgia',
+                                  fontFamily: MizanFonts.serif,
                                   fontSize: 17,
                                   fontWeight: FontWeight.w700,
                                 ),

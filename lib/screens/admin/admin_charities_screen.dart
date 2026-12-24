@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../services/backend_api.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class AdminCharitiesScreen extends StatefulWidget {
   const AdminCharitiesScreen({super.key});
@@ -128,7 +129,7 @@ class _AdminCharitiesScreenState extends State<AdminCharitiesScreen> {
             title: Text(
               evidence ? 'Remove evidence files?' : 'Remove images?',
               style: const TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -192,7 +193,7 @@ class _AdminCharitiesScreenState extends State<AdminCharitiesScreen> {
             title: const Text(
               'Close donation?',
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -247,7 +248,7 @@ class _AdminCharitiesScreenState extends State<AdminCharitiesScreen> {
       appBar: AppBar(
         title: const Text(
           'Donations',
-          style: TextStyle(fontFamily: 'Georgia', fontWeight: FontWeight.w700),
+          style: TextStyle(fontFamily: MizanFonts.serif, fontWeight: FontWeight.w700),
         ),
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
@@ -524,7 +525,7 @@ class _DonationEditorSheetState extends State<_DonationEditorSheet> {
                 Text(
                   widget.donation == null ? 'New Donation' : 'Edit Donation',
                   style: TextStyle(
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                     color: colors.textPrimary,
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
@@ -774,7 +775,7 @@ class _DonationAdminCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                         color: colors.textPrimary,
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -1022,7 +1023,7 @@ class _EmptyState extends StatelessWidget {
             Text(
               title,
               style: TextStyle(
-                fontFamily: 'Georgia',
+                fontFamily: MizanFonts.serif,
                 color: colors.textPrimary,
                 fontSize: 18,
                 fontWeight: FontWeight.w800,

@@ -8,6 +8,7 @@ import '../../core/mode_provider.dart';
 import '../../core/session_controller.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_extensions.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -298,7 +299,7 @@ class _PageLayout extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: colors.textPrimary,
-                          fontFamily: 'Georgia',
+                          fontFamily: MizanFonts.serif,
                           fontSize: compact ? 30 : 34,
                           height: 1.08,
                           fontWeight: FontWeight.w700,

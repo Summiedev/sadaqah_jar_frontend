@@ -10,6 +10,7 @@ import '../../core/theme/theme_extensions.dart';
 import '../../core/animations.dart';
 import '../../services/backend_api.dart';
 import '../../services/push_notification_service.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -76,7 +77,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 'Profile',
                 style: TextStyle(
                   color: tokens.textPrimary,
-                  fontFamily: 'Georgia',
+                  fontFamily: MizanFonts.serif,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -528,7 +529,7 @@ class _AccountCard extends StatelessWidget {
                         color: tokens.primary,
                         fontWeight: FontWeight.w800,
                         fontSize: 22,
-                        fontFamily: 'Georgia',
+                        fontFamily: MizanFonts.serif,
                       ),
                     )
                     : null,

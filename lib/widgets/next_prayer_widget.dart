@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/theme_extensions.dart';
 import '../services/prayer_countdown_service.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class NextPrayerRectangular extends StatefulWidget {
   const NextPrayerRectangular({super.key});
@@ -85,7 +86,7 @@ class _NextPrayerRectangularState extends State<NextPrayerRectangular> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: colors.textPrimary,
-                            fontFamily: 'Georgia',
+                            fontFamily: MizanFonts.serif,
                             fontSize: 25,
                             fontWeight: FontWeight.w800,
                           ),
@@ -152,7 +153,7 @@ class NextPrayerInline extends StatelessWidget {
                     color: Theme.of(context).colorScheme.onSurface,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    fontFamily: 'Georgia',
+                    fontFamily: MizanFonts.serif,
                   ),
                 ),
               ),
