@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -6,6 +6,7 @@ import '../core/theme/theme_extensions.dart';
 import '../services/backend_api.dart';
 import '../services/location_service.dart';
 import '../services/push_notification_service.dart';
+import '../core/formatting.dart';
 
 class NotificationPreferencesScreen extends StatefulWidget {
   const NotificationPreferencesScreen({super.key});
@@ -517,7 +518,7 @@ class _NotificationPreferencesScreenState
               style: TextStyle(color: colors.textPrimary),
             ),
             subtitle: Text(
-              'A gentle Jumu’ah prompt, including Al-Kahf.',
+              'A gentle Jumuâ€™ah prompt, including Al-Kahf.',
               style: TextStyle(color: colors.textSecondary, fontSize: 12),
             ),
             value: _reminderPreferences['friday_reminder'] as bool? ?? false,
@@ -685,11 +686,12 @@ class _NotificationPreferencesScreenState
     required String? value,
   }) {
     final colors = context.colors;
+    final readable = value == null ? null : _readableTime(value);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(title, style: TextStyle(color: colors.textPrimary)),
       subtitle: Text(
-        value == null ? subtitle : '$subtitle · Custom: $value',
+        readable == null ? subtitle : '$subtitle Â· Custom: $readable',
         style: TextStyle(color: colors.textSecondary, fontSize: 12),
       ),
       trailing: Row(
@@ -731,6 +733,12 @@ class _NotificationPreferencesScreenState
     final minute = int.tryParse(parts[1]);
     if (hour == null || minute == null || hour > 23 || minute > 59) return null;
     return TimeOfDay(hour: hour, minute: minute);
+  }
+
+  /// "14:00" (stored) -> "2:00 PM" (or "14:00" for 24-hour users).
+  String _readableTime(String stored) {
+    final parsed = _parseTime(stored);
+    return parsed == null ? stored : MizanFormat.timeOfDay(context, parsed);
   }
 
   void _setDailyTime(String key, String? value) {
@@ -811,21 +819,64 @@ class _TimeField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return TextField(
-      controller: TextEditingController(text: value),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(color: colors.textSecondary),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.inputBorder),
+    final parsed = _parse(value);
+    final display =
+        parsed == null
+            ? value
+            : MizanFormat.timeOfDay(context, parsed);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        final picked = await showTimePicker(
+          context: context,
+          initialTime: parsed ?? const TimeOfDay(hour: 22, minute: 0),
+        );
+        if (picked == null) return;
+        // Keep storing the machine format; only the label is human now.
+        onChanged(
+          '${picked.hour.toString().padLeft(2, '0')}:'
+          '${picked.minute.toString().padLeft(2, '0')}',
+        );
+      },
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: TextStyle(color: colors.textSecondary),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: colors.inputBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: colors.inputBorder),
+          ),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.inputBorder),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                display,
+                style: TextStyle(color: colors.textPrimary, fontSize: 15),
+              ),
+            ),
+            Icon(
+              Icons.schedule_rounded,
+              size: 16,
+              color: colors.iconSecondary,
+            ),
+          ],
         ),
       ),
-      onChanged: onChanged,
     );
+  }
+
+  TimeOfDay? _parse(String raw) {
+    final parts = raw.split(':');
+    if (parts.length != 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return null;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return TimeOfDay(hour: hour, minute: minute);
   }
 }

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -9,6 +9,7 @@ import '../services/backend_api.dart'
 import '../services/connectivity_service.dart';
 import '../services/offline_action_queue.dart';
 import '../services/queue_sync_service.dart';
+import '../core/formatting.dart';
 
 class NotificationCenterScreen extends StatefulWidget {
   const NotificationCenterScreen({super.key, this.onUnreadCountChanged});
@@ -831,7 +832,7 @@ class _NotificationCard extends StatelessWidget {
       if (goal != null && goal.isNotEmpty) 'Goal: $goal',
       if (actor != null && actor.isNotEmpty) 'From: $actor',
     ];
-    return detail.isEmpty ? null : detail.take(2).join('  •  ');
+    return detail.isEmpty ? null : detail.take(2).join('  â€¢  ');
   }
 
   String _formatDate(String raw) {
@@ -969,7 +970,7 @@ class _NotificationDetailSheet extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              _detailDate(notification.createdAt),
+              _detailDate(context, notification.createdAt),
               style: TextStyle(
                 color: tokens.textMuted,
                 fontSize: 12,
@@ -999,12 +1000,16 @@ class _NotificationDetailSheet extends StatelessWidget {
     );
   }
 
-  String _detailDate(String raw) {
+  String _detailDate(BuildContext context, String raw) {
     final parsed = DateTime.tryParse(raw);
     if (parsed == null) return raw;
     final local = parsed.toLocal();
-    final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '${local.day}/${local.month}/${local.year} at $hour:$minute ${local.hour >= 12 ? 'PM' : 'AM'}';
+    final day = MizanFormat.relativeDay(local);
+    final time = MizanFormat.clock(
+      context,
+      hour: local.hour,
+      minute: local.minute,
+    );
+    return '$day at $time';
   }
 }
