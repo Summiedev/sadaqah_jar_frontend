@@ -40,6 +40,37 @@ class QuranDownloadStatus {
   int get percent => (progress * 100).clamp(0, 100).round();
 }
 
+enum SurahDownloadState {
+  idle,
+  downloading,
+  downloaded,
+  waitingForNetwork,
+  failed,
+}
+
+/// Progress for a single surah download. Surahs are downloaded on demand (when
+/// opened) without blocking the rest of the app, and completed units are
+/// skipped on retry so an interrupted download resumes where it stopped.
+class SurahDownloadStatus {
+  const SurahDownloadStatus({
+    required this.surahId,
+    required this.state,
+    this.completed = 0,
+    this.total = 0,
+    this.message = '',
+  });
+
+  final int surahId;
+  final SurahDownloadState state;
+  final int completed;
+  final int total;
+  final String message;
+
+  double get progress =>
+      total <= 0 ? 0 : (completed / total).clamp(0.0, 1.0).toDouble();
+  int get percent => (progress * 100).round();
+}
+
 class QuranSurah {
   const QuranSurah({
     required this.id,
@@ -254,6 +285,8 @@ class QuranRepository {
 
   static const _settingsKey = 'mizan.quran.settings';
   static const _progressKey = 'mizan.quran.progress';
+  static const _surahProgressKey = 'mizan.quran.surah_progress.v1';
+  static const _requestedSurahsKey = 'mizan.quran.offline.requested_surahs.v1';
   static const _offlineReadyKey = 'mizan.quran.offline.ready.v3';
   static const _completedChaptersKey =
       'mizan.quran.offline.completed_chapters.v3';
@@ -268,16 +301,33 @@ class QuranRepository {
   static const _downloadTotal = 114 + 604;
 
   final _statusController = StreamController<QuranDownloadStatus>.broadcast();
+  final _surahStatusController =
+      StreamController<SurahDownloadStatus>.broadcast();
   final _readingActivityController = StreamController<DateTime>.broadcast();
+  final Map<int, SurahDownloadStatus> _surahStatuses = {};
+  final Map<int, Future<void>> _surahDownloads = {};
+  final Map<int, Future<void>> _chapterDownloads = {};
   Database? _db;
   Directory? _filesDir;
   Future<void>? _activeDownload;
+  bool _resumingRequestedSurahs = false;
+  QuranProgress? _pendingRemoteProgress;
+  bool _remoteProgressSyncing = false;
 
   Stream<QuranDownloadStatus> get downloadStatus => _statusController.stream;
+  Stream<SurahDownloadStatus> get surahDownloadStatus =>
+      _surahStatusController.stream;
+  SurahDownloadStatus? latestSurahStatus(int surahId) =>
+      _surahStatuses[surahId];
   Stream<DateTime> get readingActivity => _readingActivityController.stream;
 
   void emitDownloadStatus(QuranDownloadStatus status) {
     _statusController.add(status);
+  }
+
+  void _emitSurahStatus(SurahDownloadStatus status) {
+    _surahStatuses[status.surahId] = status;
+    _surahStatusController.add(status);
   }
 
   Future<void> persistDownloadStatus(QuranDownloadStatus status) async {
@@ -435,6 +485,295 @@ class QuranRepository {
     return _isChapterDownloaded(surahId);
   }
 
+  /// IDs of surahs whose complete ayah text is stored locally and therefore
+  /// readable offline (the Mushaf pages are an optional visual layer).
+  Future<Set<int>> completedSurahIds() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT s.id FROM surahs s LEFT JOIN verses v ON v.surah_id = s.id '
+      'WHERE s.id BETWEEN 1 AND 114 GROUP BY s.id, s.verses_count '
+      'HAVING COUNT(v.verse_key) = s.verses_count',
+    );
+    return rows
+        .map((row) => _asInt(row['id'], fallback: 0))
+        .where((id) => id >= 1 && id <= 114)
+        .toSet();
+  }
+
+  /// Surahs the user asked to save offline, in request order. Kept in
+  /// shared preferences so an interrupted download resumes after a restart or
+  /// when connectivity returns.
+  Future<List<int>> requestedSurahIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getStringList(_requestedSurahsKey) ?? const <String>[];
+    final seen = <int>{};
+    final ids = <int>[];
+    for (final raw in stored) {
+      final id = int.tryParse(raw);
+      if (id != null && id >= 1 && id <= 114 && seen.add(id)) ids.add(id);
+    }
+    return ids;
+  }
+
+  Future<void> _rememberRequestedSurah(int surahId) async {
+    final ids = await requestedSurahIds();
+    if (!ids.contains(surahId)) ids.add(surahId);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _requestedSurahsKey,
+      ids.map((id) => '$id').toList(),
+    );
+  }
+
+  Future<void> _forgetRequestedSurah(int surahId) async {
+    final ids = await requestedSurahIds();
+    if (!ids.remove(surahId)) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _requestedSurahsKey,
+      ids.map((id) => '$id').toList(),
+    );
+  }
+
+  Future<void> resumeRequestedSurahs() async {
+    if (_resumingRequestedSurahs) return;
+    final ids = await requestedSurahIds();
+    if (ids.isEmpty) return;
+    _resumingRequestedSurahs = true;
+    try {
+      for (final surahId in ids) {
+        if (_surahDownloads.containsKey(surahId)) continue;
+        if (await _isChapterDownloaded(surahId)) {
+          final status = _surahStatuses[surahId];
+          if (status?.state == SurahDownloadState.downloaded) {
+            await _forgetRequestedSurah(surahId);
+            continue;
+          }
+        }
+        await downloadSurah(surahId);
+      }
+    } finally {
+      _resumingRequestedSurahs = false;
+    }
+  }
+
+  /// Queues [surahId] to be saved for offline reading and starts downloading
+  /// it in the background. Calls while a download is active share the same
+  /// future so the surah is never fetched twice.
+  Future<void> requestSurahDownload(int surahId) async {
+    if (surahId < 1 || surahId > 114) return;
+    final surah = await surahById(surahId);
+    if (surah != null &&
+        await _isChapterDownloaded(surahId) &&
+        await _areSurahPagesDownloaded(surah)) {
+      await _forgetRequestedSurah(surahId);
+      _emitSurahStatus(
+        SurahDownloadStatus(
+          surahId: surahId,
+          state: SurahDownloadState.downloaded,
+          completed: 1,
+          total: 1,
+          message: 'Saved for offline reading',
+        ),
+      );
+      return;
+    }
+    await _rememberRequestedSurah(surahId);
+    await downloadSurah(surahId);
+  }
+
+  Future<bool> _areSurahPagesDownloaded(QuranSurah surah) async {
+    final first = surah.firstPage.clamp(1, 604);
+    final last = surah.lastPage.clamp(first, 604);
+    for (var page = first; page <= last; page++) {
+      if (!await _isPageDownloaded(page)) return false;
+    }
+    return true;
+  }
+
+  Future<void> downloadSurah(
+    int surahId, {
+    bool refreshGlobalStatus = true,
+  }) {
+    final active = _surahDownloads[surahId];
+    if (active != null) return active;
+    final operation = _downloadSurahInternal(
+      surahId,
+      refreshGlobalStatus: refreshGlobalStatus,
+    );
+    _surahDownloads[surahId] = operation;
+    return operation.whenComplete(() {
+      if (identical(_surahDownloads[surahId], operation)) {
+        _surahDownloads.remove(surahId);
+      }
+    });
+  }
+
+  Future<void> _downloadSurahInternal(
+    int surahId, {
+    required bool refreshGlobalStatus,
+  }) async {
+    var completed = 0;
+    var total = 0;
+    var surahName = 'Surah $surahId';
+    try {
+      var surah = await surahById(surahId);
+      if (surah == null) {
+        final remote = await BackendApi.instance.getQuranSurahs();
+        await _persistSurahMetadata(remote);
+        final matches = remote.where(
+          (row) => _asInt(row['id'], fallback: 0) == surahId,
+        );
+        if (matches.isEmpty) {
+          throw StateError(
+            'Mizan Quran dataset is not seeded for surah $surahId',
+          );
+        }
+        surah = _surahFromBackend(matches.first);
+      }
+      surahName = surah.nameTransliteration;
+      final firstPage = surah.firstPage.clamp(1, 604);
+      final lastPage = surah.lastPage.clamp(firstPage, 604);
+      total = 1 + (lastPage - firstPage + 1);
+      final chapterReady = await _isChapterDownloaded(surahId);
+      if (chapterReady) completed++;
+      final missingPages = <int>[];
+      for (var page = firstPage; page <= lastPage; page++) {
+        if (await _isPageDownloaded(page)) {
+          completed++;
+        } else {
+          missingPages.add(page);
+        }
+      }
+      _emitSurahStatus(
+        SurahDownloadStatus(
+          surahId: surahId,
+          state: SurahDownloadState.downloading,
+          completed: completed,
+          total: total,
+          message: 'Saving $surahName',
+        ),
+      );
+      if (!chapterReady) {
+        final metadata = await _surahMetadataForDownload();
+        final chapterFuture = _downloadChapter(
+          surahId,
+          hilaliKhanTranslationId,
+          allSurahs: metadata,
+        );
+        _chapterDownloads[surahId] = chapterFuture;
+        try {
+          await chapterFuture;
+        } finally {
+          if (identical(_chapterDownloads[surahId], chapterFuture)) {
+            _chapterDownloads.remove(surahId);
+          }
+        }
+        await _markChapterDownloaded(surahId);
+        completed++;
+        _emitSurahStatus(
+          SurahDownloadStatus(
+            surahId: surahId,
+            state: SurahDownloadState.downloading,
+            completed: completed,
+            total: total,
+            message: 'Saving Mushaf pages for $surahName',
+          ),
+        );
+      }
+      for (final page in missingPages) {
+        if (!await _isPageDownloaded(page)) {
+          await _downloadPageImage(page);
+        }
+        completed++;
+        _emitSurahStatus(
+          SurahDownloadStatus(
+            surahId: surahId,
+            state: SurahDownloadState.downloading,
+            completed: completed,
+            total: total,
+            message: 'Saving $surahName · page $page',
+          ),
+        );
+      }
+      await _markChapterDownloaded(surahId);
+      await _forgetRequestedSurah(surahId);
+      _emitSurahStatus(
+        SurahDownloadStatus(
+          surahId: surahId,
+          state: SurahDownloadState.downloaded,
+          completed: total,
+          total: total,
+          message: 'Saved for offline reading',
+        ),
+      );
+      if (refreshGlobalStatus && _activeDownload == null) {
+        await refreshPersistedDownloadStatus();
+      }
+    } catch (error) {
+      final waiting = _isNetworkError(error);
+      _emitSurahStatus(
+        SurahDownloadStatus(
+          surahId: surahId,
+          state:
+              waiting
+                  ? SurahDownloadState.waitingForNetwork
+                  : SurahDownloadState.failed,
+          completed: completed,
+          total: total,
+          message:
+              waiting
+                  ? 'Waiting for internet. Your download will resume where it stopped.'
+                  : _friendlyError(error),
+        ),
+      );
+    }
+  }
+
+  Future<void> _markChapterDownloaded(int surahId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final completedChapters = {
+      ...?prefs.getStringList(_completedChaptersKey),
+    };
+    if (completedChapters.add('$surahId')) {
+      final sorted = completedChapters.toList()
+        ..sort((a, b) => (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0));
+      await prefs.setStringList(_completedChaptersKey, sorted);
+    }
+  }
+
+  /// Backend-shaped surah metadata for [_downloadChapter]. Local rows are
+  /// preferred so an on-demand download works with the metadata already
+  /// stored on the device; remote metadata is only fetched if the catalogue
+  /// has not been loaded yet.
+  Future<List<Map<String, dynamic>>> _surahMetadataForDownload() async {
+    final db = await database;
+    final rows = await db.query('surahs', orderBy: 'id ASC');
+    if (rows.length == 114) {
+      return rows.map(_surahRowToBackendMap).toList();
+    }
+    try {
+      final remote = await BackendApi.instance.getQuranSurahs();
+      await _persistSurahMetadata(remote);
+      return remote;
+    } catch (_) {
+      return rows.map(_surahRowToBackendMap).toList();
+    }
+  }
+
+  static Map<String, dynamic> _surahRowToBackendMap(Map<String, Object?> row) =>
+      {
+        'id': row['id'],
+        'name_ar': row['name_arabic'],
+        'name_transliteration': row['name_transliterated'],
+        'name_en': row['name_english'],
+        'revelation_type': row['revelation_place'],
+        'ayah_count': row['verses_count'],
+        'first_page': row['first_page'],
+        'last_page': row['last_page'],
+        'first_juz': row['first_juz'],
+      };
+
   Future<int> offlineAyahCount() async {
     final db = await database;
     return Sqflite.firstIntValue(
@@ -476,6 +815,13 @@ class QuranRepository {
       ),
     );
     try {
+      // Surahs the user opened while offline take priority over the bulk
+      // dataset so their reading becomes available first. Downloads already
+      // in the requested list resume from any stored chapter/pages.
+      for (final surahId in await requestedSurahIds()) {
+        await downloadSurah(surahId, refreshGlobalStatus: false);
+      }
+
       // Put the actual Mushaf pages first. The reader becomes useful early,
       // instead of making users wait for all 114 text requests before page 1
       // is even attempted. Six independent image requests also avoid a
@@ -767,6 +1113,15 @@ class QuranRepository {
       if (surah == null || rows.length >= surah.versesCount) {
         return Future.wait(rows.map(_verseFromRow));
       }
+      // A background surah download may be writing this chapter atomically.
+      // Wait for that transaction instead of firing a duplicate request.
+      final pendingChapter = _chapterDownloads[surahId];
+      if (pendingChapter != null) {
+        try {
+          await pendingChapter;
+        } catch (_) {}
+        return versesForSurah(surahId);
+      }
       try {
         final remote = await BackendApi.instance.getQuranSurahAyahs(surahId);
         await _persistBackendAyahs(remote);
@@ -774,6 +1129,13 @@ class QuranRepository {
       } catch (_) {
         return Future.wait(rows.map(_verseFromRow));
       }
+    }
+    final pendingChapter = _chapterDownloads[surahId];
+    if (pendingChapter != null) {
+      try {
+        await pendingChapter;
+      } catch (_) {}
+      return versesForSurah(surahId);
     }
     try {
       final remote = await BackendApi.instance.getQuranSurahAyahs(surahId);
@@ -1114,24 +1476,120 @@ class QuranRepository {
     return const QuranProgress(surahId: 1, verseKey: '1:1', page: 1);
   }
 
+  /// Last reading position inside [surahId]. Falls back to the most recent
+  /// global position when it belongs to this surah, so existing readers keep
+  /// their place after upgrading.
+  Future<QuranProgress?> loadSurahProgress(int surahId) async {
+    if (surahId < 1 || surahId > 114) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final map = _readSurahProgressMap(prefs);
+    final saved = _progressFromJson(map['$surahId']);
+    if (saved != null && saved.surahId == surahId) return saved;
+    final global = _progressFromJson(prefs.getString(_progressKey));
+    if (global != null && global.surahId == surahId) return global;
+    return null;
+  }
+
+  /// Last known position for every surah that has been opened. Used by the
+  /// surah list to show "Continue at ..." without a database round trip per
+  /// tile.
+  Future<Map<int, QuranProgress>> allSurahProgress() async {
+    final prefs = await SharedPreferences.getInstance();
+    final result = <int, QuranProgress>{};
+    final map = _readSurahProgressMap(prefs);
+    for (final entry in map.entries) {
+      final surahId = int.tryParse(entry.key);
+      final progress = _progressFromJson(entry.value);
+      if (surahId != null &&
+          surahId >= 1 &&
+          surahId <= 114 &&
+          progress != null &&
+          progress.surahId == surahId) {
+        result[surahId] = progress;
+      }
+    }
+    final global = _progressFromJson(prefs.getString(_progressKey));
+    if (global != null && !result.containsKey(global.surahId)) {
+      result[global.surahId] = global;
+    }
+    return result;
+  }
+
+  Map<String, dynamic> _readSurahProgressMap(SharedPreferences prefs) {
+    final raw = prefs.getString(_surahProgressKey);
+    if (raw == null || raw.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return <String, dynamic>{};
+  }
+
+  QuranProgress? _progressFromJson(Object? raw) {
+    try {
+      final json = raw is String ? jsonDecode(raw) : raw;
+      if (json is! Map) return null;
+      final surahId = _asInt(json['surahId'], fallback: 0);
+      final page = _asInt(json['page'], fallback: 0);
+      if (surahId < 1 || surahId > 114) return null;
+      if (page < 1 || page > 604) return null;
+      final verseKey = json['verseKey']?.toString() ?? '$surahId:1';
+      return QuranProgress(
+        surahId: surahId,
+        verseKey: verseKey,
+        page: page,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> hasSavedProgress() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.containsKey(_progressKey);
   }
 
+  /// Local-first: the position is durable immediately, while the server copy
+  /// is coalesced so scrolling or turning pages does not spam the API.
   Future<void> saveProgress(QuranProgress progress) async {
     await _saveLocalProgress(progress);
     await recordPageRead(progress.page);
-    final token = await BackendApi.instance.getToken();
-    if (token == null || token.isEmpty) return;
+    _queueRemoteProgressSync(progress);
+  }
+
+  void _queueRemoteProgressSync(QuranProgress progress) {
+    _pendingRemoteProgress = progress;
+    if (_remoteProgressSyncing) return;
+    _remoteProgressSyncing = true;
+    unawaited(_drainRemoteProgressSync());
+  }
+
+  Future<void> _drainRemoteProgressSync() async {
     try {
-      await BackendApi.instance.saveQuranProgress(
-        surahId: progress.surahId,
-        verseKey: progress.verseKey,
-        page: progress.page,
-      );
-    } catch (_) {
-      // Offline or auth failures should never block local reading progress.
+      while (_pendingRemoteProgress != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final next = _pendingRemoteProgress;
+        _pendingRemoteProgress = null;
+        if (next == null) break;
+        final token = await BackendApi.instance.getToken();
+        if (token == null || token.isEmpty) continue;
+        try {
+          await BackendApi.instance.saveQuranProgress(
+            surahId: next.surahId,
+            verseKey: next.verseKey,
+            page: next.page,
+          );
+        } catch (_) {
+          // Offline or auth failures should never block local reading
+          // progress; the next navigation or app open will retry.
+        }
+      }
+    } finally {
+      _remoteProgressSyncing = false;
+      if (_pendingRemoteProgress != null) {
+        _remoteProgressSyncing = true;
+        unawaited(_drainRemoteProgressSync());
+      }
     }
   }
 
@@ -1201,14 +1659,15 @@ class QuranRepository {
 
   Future<void> _saveLocalProgress(QuranProgress progress) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _progressKey,
-      jsonEncode({
-        'surahId': progress.surahId,
-        'verseKey': progress.verseKey,
-        'page': progress.page,
-      }),
-    );
+    final encoded = jsonEncode({
+      'surahId': progress.surahId,
+      'verseKey': progress.verseKey,
+      'page': progress.page,
+    });
+    await prefs.setString(_progressKey, encoded);
+    final map = _readSurahProgressMap(prefs);
+    map['${progress.surahId}'] = jsonDecode(encoded);
+    await prefs.setString(_surahProgressKey, jsonEncode(map));
   }
 
   Future<QuranProgress?> _loadRemoteProgress() async {
@@ -1283,56 +1742,63 @@ class QuranRepository {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
       await txn.delete('verses', where: 'surah_id = ?', whereArgs: [chapter]);
+      await _insertBackendAyahs(txn, ayahs);
       await txn.delete(
         'words',
         where: 'verse_key LIKE ?',
         whereArgs: ['$chapter:%'],
       );
     });
-    await _persistBackendAyahs(ayahs);
   }
 
   Future<void> _persistBackendAyahs(List<Map<String, dynamic>> ayahs) async {
     final db = await database;
     await db.transaction((txn) async {
-      for (final ayah in ayahs) {
-        final verseKey = (ayah['verse_key'] ?? '').toString();
-        final arabic = Map<String, dynamic>.from(
-          (ayah['arabic'] as Map?) ?? {},
-        );
-        if (verseKey.isEmpty ||
-            (arabic['uthmani'] ?? '').toString().trim().isEmpty) {
-          throw FormatException(
-            'Quran ayah response is missing its Uthmani text',
-          );
-        }
-        final translation = Map<String, dynamic>.from(
-          (ayah['translation'] as Map?) ?? {},
-        );
-        await txn.insert('verses', {
-          'verse_key': verseKey,
-          'surah_id': _asInt(
-            ayah['surah_id'],
-            fallback: _surahFromVerseKey(verseKey),
-          ),
-          'ayah': _asInt(
-            ayah['ayah_number'],
-            fallback: _ayahFromVerseKey(verseKey),
-          ),
-          'juz': _metaInt(ayah, 'juz', fallback: 1),
-          'hizb': _metaInt(ayah, 'hizb', fallback: 1),
-          'page': _pageFromBackendAyah(ayah),
-          'arabic': (arabic['uthmani'] ?? '').toString(),
-          'transliteration': (ayah['transliteration'] ?? '').toString(),
-          'translation': _stripHtml((translation['text'] ?? '').toString()),
-          'tafsir': '',
-          'audio_url': _audioUrlFromBackendAyah(
-            ayah,
-            reciters.values.first,
-          ),
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
+      await _insertBackendAyahs(txn, ayahs);
     });
+  }
+
+  Future<void> _insertBackendAyahs(
+    DatabaseExecutor txn,
+    List<Map<String, dynamic>> ayahs,
+  ) async {
+    for (final ayah in ayahs) {
+      final verseKey = (ayah['verse_key'] ?? '').toString();
+      final arabic = Map<String, dynamic>.from(
+        (ayah['arabic'] as Map?) ?? {},
+      );
+      if (verseKey.isEmpty ||
+          (arabic['uthmani'] ?? '').toString().trim().isEmpty) {
+        throw FormatException(
+          'Quran ayah response is missing its Uthmani text',
+        );
+      }
+      final translation = Map<String, dynamic>.from(
+        (ayah['translation'] as Map?) ?? {},
+      );
+      await txn.insert('verses', {
+        'verse_key': verseKey,
+        'surah_id': _asInt(
+          ayah['surah_id'],
+          fallback: _surahFromVerseKey(verseKey),
+        ),
+        'ayah': _asInt(
+          ayah['ayah_number'],
+          fallback: _ayahFromVerseKey(verseKey),
+        ),
+        'juz': _metaInt(ayah, 'juz', fallback: 1),
+        'hizb': _metaInt(ayah, 'hizb', fallback: 1),
+        'page': _pageFromBackendAyah(ayah),
+        'arabic': (arabic['uthmani'] ?? '').toString(),
+        'transliteration': (ayah['transliteration'] ?? '').toString(),
+        'translation': _stripHtml((translation['text'] ?? '').toString()),
+        'tafsir': '',
+        'audio_url': _audioUrlFromBackendAyah(
+          ayah,
+          reciters.values.first,
+        ),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
   }
 
   String? _audioUrlFromBackendAyah(

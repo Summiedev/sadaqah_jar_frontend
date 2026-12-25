@@ -6,6 +6,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../core/theme/theme_extensions.dart';
 import '../../../services/backend_api.dart';
@@ -36,8 +37,14 @@ class _QuranTabState extends State<QuranTab>
   );
   bool _offlineReady = false;
   bool _downloadStarted = false;
+  bool _hasProgress = false;
   bool _openedInitialSurah = false;
+  Set<int> _downloadedSurahs = <int>{};
+  Map<int, SurahDownloadStatus> _surahStatuses = <int, SurahDownloadStatus>{};
+  Map<int, QuranProgress> _surahPositions = <int, QuranProgress>{};
+  int _pollTicks = 0;
   StreamSubscription<QuranDownloadStatus>? _downloadSubscription;
+  StreamSubscription<SurahDownloadStatus>? _surahDownloadSubscription;
   Timer? _downloadPoller;
   String? _loadError;
   late Future<List<QuranSurah>> _surahsFuture;
@@ -49,21 +56,40 @@ class _QuranTabState extends State<QuranTab>
     _surahsFuture = _repo.surahs();
     _restore();
     _downloadSubscription = _repo.downloadStatus.listen((status) {
-      if (mounted && status.state == QuranDownloadState.complete) {
+      if (!mounted) return;
+      if (status.state == QuranDownloadState.complete) {
         setState(() {
           _offlineReady = true;
           _downloadStarted = false;
           _surahsFuture = _repo.surahs();
         });
-      } else if (mounted &&
-          status.state != QuranDownloadState.downloading &&
+        unawaited(_refreshReadingState());
+      } else if (status.state != QuranDownloadState.downloading &&
           status.state != QuranDownloadState.queued) {
         setState(() => _downloadStarted = false);
+      }
+    });
+    _surahDownloadSubscription = _repo.surahDownloadStatus.listen((
+      status,
+    ) {
+      if (!mounted) return;
+      setState(() {
+        _surahStatuses = {..._surahStatuses, status.surahId: status};
+        if (status.state == SurahDownloadState.downloaded) {
+          _downloadedSurahs = {..._downloadedSurahs, status.surahId};
+        }
+      });
+      if (status.state == SurahDownloadState.downloaded) {
+        unawaited(_refreshReadingState());
       }
     });
     _downloadPoller = Timer.periodic(const Duration(seconds: 1), (_) async {
       if (!_downloadStarted) return;
       await _repo.refreshPersistedDownloadStatus();
+      // The background worker may complete individual chapters between global
+      // status ticks; refresh the saved/continue state periodically too.
+      _pollTicks++;
+      if (_pollTicks % 3 == 0) await _refreshReadingState();
     });
   }
 
@@ -71,8 +97,34 @@ class _QuranTabState extends State<QuranTab>
   void dispose() {
     _controller.dispose();
     _downloadSubscription?.cancel();
+    _surahDownloadSubscription?.cancel();
     _downloadPoller?.cancel();
     super.dispose();
+  }
+
+  Future<void> _refreshReadingState() async {
+    try {
+      final hasProgress = await _repo.hasSavedProgress();
+      final downloaded = await _repo.completedSurahIds();
+      final positions = await _repo.allSurahProgress();
+      if (!mounted) return;
+      setState(() {
+        _hasProgress = hasProgress;
+        _downloadedSurahs = downloaded;
+        _surahPositions = positions;
+        _surahStatuses = {
+          ..._surahStatuses,
+          for (final id in downloaded)
+            id: SurahDownloadStatus(
+              surahId: id,
+              state: SurahDownloadState.downloaded,
+              completed: 1,
+              total: 1,
+              message: 'Saved for offline reading',
+            ),
+        };
+      });
+    } catch (_) {}
   }
 
   Future<void> _restore() async {
@@ -80,11 +132,27 @@ class _QuranTabState extends State<QuranTab>
       final progress = await _repo.loadProgress();
       final ready = await _repo.isOfflineReady();
       final downloadStatus = await _repo.loadDownloadStatus();
+      final hasProgress = await _repo.hasSavedProgress();
+      final downloaded = await _repo.completedSurahIds();
+      final positions = await _repo.allSurahProgress();
       if (!mounted) return;
       _repo.emitDownloadStatus(downloadStatus);
       setState(() {
         _progress = progress;
         _offlineReady = ready;
+        _hasProgress = hasProgress;
+        _downloadedSurahs = downloaded;
+        _surahPositions = positions;
+        _surahStatuses = {
+          for (final id in downloaded)
+            id: SurahDownloadStatus(
+              surahId: id,
+              state: SurahDownloadState.downloaded,
+              completed: 1,
+              total: 1,
+              message: 'Saved for offline reading',
+            ),
+        };
         _downloadStarted =
             downloadStatus.state == QuranDownloadState.queued ||
             downloadStatus.state == QuranDownloadState.downloading;
@@ -130,6 +198,34 @@ class _QuranTabState extends State<QuranTab>
 
   Future<void> _openSurah(int surahId, {int? page}) async {
     if (!mounted) return;
+    // Opening a surah that is not saved yet starts its background download
+    // immediately. The reader uses cached text when available, or the same
+    // in-flight download, and its Mushaf pages continue saving behind it.
+    final downloaded =
+        _downloadedSurahs.contains(surahId) ||
+        await _repo.isSurahAvailableOffline(surahId);
+    if (!mounted) return;
+    if (!downloaded) {
+      unawaited(QuranDownloadService.instance.requestSurahDownload(surahId));
+    }
+    QuranProgress? saved;
+    final stored = await _repo.loadSurahProgress(surahId);
+    if (!mounted) return;
+    if (page == null) {
+      // Resume the exact place this surah was left, instead of forcing every
+      // visit back to its first page.
+      saved = stored;
+      if (saved == null) {
+        final surah = await _repo.surahById(surahId);
+        if (!mounted) return;
+        page = surah?.firstPage;
+      }
+    } else if (stored != null && stored.page == page) {
+      // The continue card opens by page; keep its exact verse on that page so
+      // continuous and ayah modes scroll back to the same ayah too.
+      saved = stored;
+    }
+    if (!mounted) return;
     final progress = await Navigator.of(context).push<QuranProgress>(
       PageRouteBuilder<QuranProgress>(
         opaque: false,
@@ -144,12 +240,18 @@ class _QuranTabState extends State<QuranTab>
               ).animate(
                 CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
               ),
-              child: QuranReaderOverlay(surahId: surahId, initialPage: page),
+              child: QuranReaderOverlay(
+                surahId: surahId,
+                initialPage: page ?? saved?.page,
+                initialVerseKey: saved?.verseKey,
+              ),
             ),
       ),
     );
     final updatedProgress = progress ?? await _repo.loadProgress();
-    if (mounted) setState(() => _progress = updatedProgress);
+    if (!mounted) return;
+    setState(() => _progress = updatedProgress);
+    await _refreshReadingState();
   }
 
   @override
@@ -188,6 +290,7 @@ class _QuranTabState extends State<QuranTab>
                   child: _ContinueCard(
                     surah: current,
                     progress: _progress,
+                    hasProgress: _hasProgress,
                     offlineReady: _offlineReady,
                     onTap:
                         current == null
@@ -217,8 +320,10 @@ class _QuranTabState extends State<QuranTab>
                 children: [
                   _SurahList(
                     surahs: surahs,
-                    onOpen:
-                        (surah) => _openSurah(surah.id, page: surah.firstPage),
+                    downloadedSurahs: _downloadedSurahs,
+                    statuses: _surahStatuses,
+                    positions: _surahPositions,
+                    onOpen: (surah) => _openSurah(surah.id),
                   ),
                   _AsyncRangeList(
                     load: _repo.juzItems,
@@ -444,12 +549,14 @@ class _ContinueCard extends StatelessWidget {
   const _ContinueCard({
     required this.surah,
     required this.progress,
+    required this.hasProgress,
     required this.offlineReady,
     required this.onTap,
   });
 
   final QuranSurah? surah;
   final QuranProgress progress;
+  final bool hasProgress;
   final bool offlineReady;
   final VoidCallback? onTap;
 
@@ -496,9 +603,11 @@ class _ContinueCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  offlineReady
-                      ? '${progress.verseKey} / p.${progress.page}'
-                      : 'Download first',
+                  hasProgress
+                      ? '${progress.verseKey} · p.${progress.page}'
+                      : offlineReady
+                      ? 'Quran saved offline'
+                      : 'Tap to begin reading',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -555,8 +664,17 @@ class _QuranSegments extends StatelessWidget {
 }
 
 class _SurahList extends StatelessWidget {
-  const _SurahList({required this.surahs, required this.onOpen});
+  const _SurahList({
+    required this.surahs,
+    required this.downloadedSurahs,
+    required this.statuses,
+    required this.positions,
+    required this.onOpen,
+  });
   final List<QuranSurah> surahs;
+  final Set<int> downloadedSurahs;
+  final Map<int, SurahDownloadStatus> statuses;
+  final Map<int, QuranProgress> positions;
   final ValueChanged<QuranSurah> onOpen;
 
   @override
@@ -568,16 +686,112 @@ class _SurahList extends StatelessWidget {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final surah = surahs[index];
+        final status = statuses[surah.id];
+        final downloaded =
+            downloadedSurahs.contains(surah.id) ||
+            status?.state == SurahDownloadState.downloaded;
+        final saved = positions[surah.id];
+        final downloading =
+            status != null &&
+            status.state == SurahDownloadState.downloading &&
+            !downloaded;
+        final meta =
+            downloaded && saved != null
+                ? 'Continue at ${saved.verseKey} · p.${saved.page}'
+                : '${surah.versesCount} verses · pages ${surah.firstPage}-${surah.lastPage}';
         return _BrowseTile(
           number: surah.id,
           title: surah.nameTransliteration,
           arabic: surah.nameArabic,
-          subtitle: '${surah.nameEnglish} - ${surah.revelationPlace}',
-          meta:
-              '${surah.versesCount} verses - pages ${surah.firstPage}-${surah.lastPage}',
+          subtitle: '${surah.nameEnglish} · ${surah.revelationPlace}',
+          meta: meta,
+          trailingStatus: _SurahDownloadBadge(
+            status: status,
+            downloaded: downloaded,
+          ),
+          progress: downloading ? status.progress : null,
           onTap: () => onOpen(surah),
         );
       },
+    );
+  }
+}
+
+class _SurahDownloadBadge extends StatelessWidget {
+  const _SurahDownloadBadge({required this.status, required this.downloaded});
+
+  final SurahDownloadStatus? status;
+  final bool downloaded;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final state = status?.state;
+    late final Widget icon;
+    late final String label;
+    late final Color color;
+    if (downloaded || state == SurahDownloadState.downloaded) {
+      icon = Icon(Icons.offline_pin_rounded, size: 12, color: colors.primary);
+      label = 'Saved';
+      color = colors.primary;
+    } else if (state == SurahDownloadState.downloading) {
+      icon = SizedBox(
+        width: 11,
+        height: 11,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          value: (status?.progress ?? 0) > 0 ? status!.progress : null,
+          color: colors.primary,
+        ),
+      );
+      label = '${status?.percent ?? 0}%';
+      color = colors.primary;
+    } else if (state == SurahDownloadState.waitingForNetwork) {
+      icon = Icon(Icons.wifi_off_rounded, size: 12, color: colors.warning);
+      label = 'Waiting';
+      color = colors.warning;
+    } else if (state == SurahDownloadState.failed) {
+      icon = Icon(
+        Icons.sync_problem_rounded,
+        size: 12,
+        color: colors.warning,
+      );
+      label = 'Retry';
+      color = colors.warning;
+    } else {
+      icon = Icon(
+        Icons.cloud_download_outlined,
+        size: 12,
+        color: colors.textSecondary,
+      );
+      label = 'Download';
+      color = colors.textSecondary;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          icon,
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -666,6 +880,8 @@ class _BrowseTile extends StatelessWidget {
     required this.meta,
     required this.onTap,
     this.icon,
+    this.trailingStatus,
+    this.progress,
   });
   final int number;
   final String title;
@@ -674,6 +890,8 @@ class _BrowseTile extends StatelessWidget {
   final String meta;
   final VoidCallback onTap;
   final IconData? icon;
+  final Widget? trailingStatus;
+  final double? progress;
 
   @override
   Widget build(BuildContext context) {
@@ -681,6 +899,7 @@ class _BrowseTile extends StatelessWidget {
     return Material(
       color: tokens.surfaceElevated,
       borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
@@ -746,21 +965,44 @@ class _BrowseTile extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (progress != null) ...[
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          minHeight: 4,
+                          value: progress!.clamp(0.0, 1.0),
+                          color: tokens.primary,
+                          backgroundColor: tokens.surfaceContainerHigh,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(width: 10),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 100),
-                child: Text(
-                  arabic,
-                  textDirection: TextDirection.rtl,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: tokens.textPrimary,
-                    fontSize: 21,
-                    fontWeight: FontWeight.w700,
-                  ),
+                constraints: const BoxConstraints(maxWidth: 96),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      arabic,
+                      maxLines: 1,
+                      textDirection: TextDirection.rtl,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (trailingStatus != null) ...[
+                      const SizedBox(height: 6),
+                      trailingStatus!,
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -776,9 +1018,11 @@ class QuranReaderOverlay extends StatefulWidget {
     super.key,
     required this.surahId,
     this.initialPage,
+    this.initialVerseKey,
   });
   final int surahId;
   final int? initialPage;
+  final String? initialVerseKey;
 
   @override
   State<QuranReaderOverlay> createState() => _QuranReaderOverlayState();
@@ -789,6 +1033,8 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
   final _player = AudioPlayer();
   QuranSettings _settings = QuranSettings.defaults;
   late int _page = widget.initialPage ?? 1;
+  String? _currentVerseKey;
+  bool _hasLoadedOnce = false;
   String? _playingVerse;
   bool _translationRevealed = false;
   List<QuranVerse> _currentVerses = const [];
@@ -797,14 +1043,37 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
   bool _audioTrayOpen = false;
   bool _audioDownloading = false;
   Timer? _settingsSaveTimer;
+  Timer? _progressSaveTimer;
+  QuranProgress? _pendingProgress;
   StreamSubscription<void>? _playerCompleteSubscription;
   StreamSubscription<PlayerState>? _playerStateSubscription;
-  late final Future<(QuranSurah?, List<QuranVerse>)> _readerFuture;
+  StreamSubscription<SurahDownloadStatus>? _surahDownloadSubscription;
+  SurahDownloadStatus? _surahDownloadStatus;
+  StreamSubscription<QuranDownloadStatus>? _globalDownloadSubscription;
+  late Future<(QuranSurah?, List<QuranVerse>)> _readerFuture;
 
   @override
   void initState() {
     super.initState();
+    _currentVerseKey = widget.initialVerseKey;
+    _surahDownloadStatus = _repo.latestSurahStatus(widget.surahId);
     _readerFuture = _readerData();
+    _bootstrapDownload();
+    _surahDownloadSubscription = _repo.surahDownloadStatus.listen((status) {
+      if (!mounted || status.surahId != widget.surahId) return;
+      setState(() => _surahDownloadStatus = status);
+      if (status.state == SurahDownloadState.downloaded &&
+          (!_hasLoadedOnce || _currentVerses.isEmpty)) {
+        _reloadReader();
+      }
+    });
+    _globalDownloadSubscription = _repo.downloadStatus.listen((status) {
+      if (!mounted) return;
+      if (status.state == QuranDownloadState.complete &&
+          (!_hasLoadedOnce || _currentVerses.isEmpty)) {
+        _reloadReader();
+      }
+    });
     _repo.loadSettings().then((settings) {
       if (mounted) setState(() => _settings = settings);
     });
@@ -819,11 +1088,65 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
     });
   }
 
+  Future<void> _bootstrapDownload() async {
+    try {
+      if (await _repo.isSurahAvailableOffline(widget.surahId)) return;
+      if (!mounted) return;
+      unawaited(
+        QuranDownloadService.instance.requestSurahDownload(widget.surahId),
+      );
+    } catch (_) {}
+  }
+
+  void _reloadReader() {
+    if (!mounted) return;
+    setState(() {
+      _readerFuture = _readerData();
+    });
+  }
+
+  void _scheduleProgressSave(QuranProgress progress) {
+    _pendingProgress = progress;
+    if (_progressSaveTimer?.isActive ?? false) return;
+    _progressSaveTimer = Timer(const Duration(milliseconds: 500), () {
+      final next = _pendingProgress;
+      _pendingProgress = null;
+      if (next != null) {
+        unawaited(_repo.saveProgress(next).catchError((_) {}));
+      }
+    });
+  }
+
+  void _onVisibleVerse(QuranVerse verse) {
+    _currentVerseKey = verse.key;
+    if (_page != verse.page) _page = verse.page;
+    _scheduleProgressSave(
+      QuranProgress(
+        surahId: verse.surahId,
+        verseKey: verse.key,
+        page: verse.page,
+      ),
+    );
+  }
+
+  void _onMushafProgress(QuranProgress progress) {
+    if (!mounted) return;
+    _currentVerseKey = progress.verseKey;
+    if (_page != progress.page) setState(() => _page = progress.page);
+  }
+
   @override
   void dispose() {
     _settingsSaveTimer?.cancel();
+    _progressSaveTimer?.cancel();
+    final pending = _pendingProgress;
+    if (pending != null) {
+      unawaited(_repo.saveProgress(pending).catchError((_) {}));
+    }
     _playerCompleteSubscription?.cancel();
     _playerStateSubscription?.cancel();
+    _surahDownloadSubscription?.cancel();
+    _globalDownloadSubscription?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -844,11 +1167,13 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
               ? 'Quran'
               : '${surah.nameArabic} - ${surah.nameTransliteration}';
       void back() {
+        final fallback =
+            verses.where((verse) => verse.page == _page).firstOrNull ??
+            (verses.isEmpty ? null : verses.first);
         Navigator.of(context).pop(
           QuranProgress(
             surahId: widget.surahId,
-            verseKey:
-                _playingVerse ?? (verses.isEmpty ? '1:1' : verses.first.key),
+            verseKey: _currentVerseKey ?? fallback?.key ?? '1:1',
             page: _page,
           ),
         );
@@ -880,7 +1205,9 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
                 : () => _downloadSurahAudio(widget.surahId),
       );
 
-      if (isMushaf) {
+      if (isMushaf &&
+          (verses.isNotEmpty ||
+              snapshot.connectionState == ConnectionState.waiting)) {
         return Scaffold(
           backgroundColor: tokens.background,
           body: Stack(
@@ -888,7 +1215,9 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
             children: [
               _MushafPageMode(
                 page: _page,
+                surahId: widget.surahId,
                 settings: _settings,
+                initialVerseKey: _currentVerseKey,
                 onArabicSizeChanged:
                     (value) =>
                         _applySettings(_settings.copyWith(arabicSize: value)),
@@ -904,6 +1233,7 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
                     _translationRevealed = false;
                   });
                 },
+                onProgress: _onMushafProgress,
               ),
               Positioned(
                 top: 0,
@@ -937,11 +1267,25 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
                           label: 'Opening your Quran...',
                         )
                         : verses.isEmpty
-                        ? const _UnavailableReader()
+                        ? _UnavailableReader(
+                          surahName:
+                              surah?.nameTransliteration ??
+                              'Surah ${widget.surahId}',
+                          status:
+                              _surahDownloadStatus ??
+                              _repo.latestSurahStatus(widget.surahId),
+                          onRetry:
+                              _surahDownloadStatus?.state ==
+                                      SurahDownloadState.downloading
+                                  ? null
+                                  : _retrySurahDownload,
+                        )
                         : _VerseReadingMode(
                           verses: verses,
                           settings: _settings,
                           playingVerse: _playingVerse,
+                          initialVerseKey: _currentVerseKey,
+                          onVisibleVerse: _onVisibleVerse,
                           onPlay: _playVerse,
                           onReflect: _reflect,
                           onWord: _showWordMeaning,
@@ -955,17 +1299,54 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
     },
   );
 
+  void _retrySurahDownload() {
+    setState(() {
+      _surahDownloadStatus = SurahDownloadStatus(
+        surahId: widget.surahId,
+        state: SurahDownloadState.downloading,
+        message: 'Starting download...',
+      );
+    });
+    unawaited(
+      QuranDownloadService.instance
+          .requestSurahDownload(widget.surahId)
+          .then((_) async {
+            if (!mounted) return;
+            if (await _repo.isSurahAvailableOffline(widget.surahId)) {
+              _reloadReader();
+            }
+          }),
+    );
+  }
+
   Future<(QuranSurah?, List<QuranVerse>)> _readerData() async {
     final surah = await _repo.surahById(widget.surahId);
     final verses = await _repo.versesForSurah(widget.surahId);
+    if (verses.isNotEmpty && _hasLoadedOnce) {
+      // A background surah/page download finished while the reader was
+      // already open. Keep the reader exactly where the user is.
+      return (surah, verses);
+    }
     if (verses.isNotEmpty) {
-      _page = widget.initialPage ?? verses.first.page;
+      _hasLoadedOnce = true;
+      var start = verses.first;
+      final preferredKey = _currentVerseKey ?? widget.initialVerseKey;
+      if (preferredKey != null) {
+        final match = verses.where((verse) => verse.key == preferredKey);
+        if (match.isNotEmpty) start = match.first;
+      }
+      if (start.key == verses.first.key && widget.initialPage != null) {
+        final onPage = verses.where((verse) => verse.page == widget.initialPage);
+        if (onPage.isNotEmpty) start = onPage.first;
+      }
+      _page = widget.initialPage ?? start.page;
+      _currentVerseKey = start.key;
       unawaited(
         _repo
             .saveProgress(
               QuranProgress(
                 surahId: widget.surahId,
-                verseKey: verses.first.key,
+                verseKey: start.key,
                 page: _page,
               ),
             )
@@ -1033,6 +1414,7 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
     setState(() {
       _playingVerse = verse.key;
       _page = verse.page;
+      _currentVerseKey = verse.key;
       _audioTrayOpen = true;
       _audioPaused = false;
     });
@@ -1170,18 +1552,113 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
 }
 
 class _UnavailableReader extends StatelessWidget {
-  const _UnavailableReader();
+  const _UnavailableReader({
+    required this.surahName,
+    required this.status,
+    required this.onRetry,
+  });
+
+  final String surahName;
+  final SurahDownloadStatus? status;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.colors;
+    final state = status?.state ?? SurahDownloadState.downloading;
+    final downloading =
+        state == SurahDownloadState.idle ||
+        state == SurahDownloadState.downloading;
+    final waiting = state == SurahDownloadState.waitingForNetwork;
+    final failed = state == SurahDownloadState.failed;
+    final message =
+        waiting
+            ? 'No internet right now. $surahName is queued and will finish saving, then open automatically when you are back online.'
+            : failed
+            ? (status?.message.isNotEmpty == true
+                ? status!.message
+                : '$surahName could not be saved yet. Tap retry.')
+            : 'Saving $surahName for offline reading in the background. The reader will open as soon as it is ready.';
+    final progress = status?.progress ?? 0;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: Text(
-          'This surah has not been downloaded yet. The app will not substitute another surah here.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: tokens.textSecondary, height: 1.5),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: tokens.surfaceElevated,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: tokens.border),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  waiting
+                      ? Icons.wifi_off_rounded
+                      : failed
+                      ? Icons.sync_problem_rounded
+                      : Icons.download_for_offline_rounded,
+                  size: 38,
+                  color: tokens.primary,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  surahName,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
+                    fontFamily: MizanFonts.serif,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: tokens.textSecondary,
+                    fontSize: 13.5,
+                    height: 1.5,
+                  ),
+                ),
+                if (downloading || (waiting && progress > 0)) ...[
+                  const SizedBox(height: 18),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      minHeight: 6,
+                      value: status?.total == 0 ? null : progress,
+                      color: tokens.primary,
+                      backgroundColor: tokens.surfaceContainerHigh,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    status != null && status!.total > 0
+                        ? '${status!.percent}% · ${status!.completed}/${status!.total} saved'
+                        : 'Preparing download...',
+                    style: TextStyle(
+                      color: tokens.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+                if ((failed || waiting) && onRetry != null) ...[
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Retry download'),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -1281,11 +1758,13 @@ class _ReaderTopBar extends StatelessWidget {
   }
 }
 
-class _VerseReadingMode extends StatelessWidget {
+class _VerseReadingMode extends StatefulWidget {
   const _VerseReadingMode({
     required this.verses,
     required this.settings,
     required this.playingVerse,
+    required this.initialVerseKey,
+    required this.onVisibleVerse,
     required this.onPlay,
     required this.onReflect,
     required this.onWord,
@@ -1293,23 +1772,95 @@ class _VerseReadingMode extends StatelessWidget {
   final List<QuranVerse> verses;
   final QuranSettings settings;
   final String? playingVerse;
+  final String? initialVerseKey;
+  final ValueChanged<QuranVerse> onVisibleVerse;
   final ValueChanged<QuranVerse> onPlay;
   final ValueChanged<QuranVerse> onReflect;
   final ValueChanged<QuranWord> onWord;
 
   @override
-  Widget build(BuildContext context) => ListView.separated(
+  State<_VerseReadingMode> createState() => _VerseReadingModeState();
+}
+
+class _VerseReadingModeState extends State<_VerseReadingMode> {
+  final ItemScrollController _scrollController = ItemScrollController();
+  final ItemPositionsListener _positionsListener =
+      ItemPositionsListener.create();
+  int _initialIndex = 0;
+  String? _announcedKey;
+
+  @override
+  void initState() {
+    super.initState();
+    final key = widget.initialVerseKey;
+    if (key != null) {
+      final index = widget.verses.indexWhere((verse) => verse.key == key);
+      if (index > 0) _initialIndex = index;
+    }
+    _announcedKey = widget.initialVerseKey;
+    _positionsListener.itemPositions.addListener(_handlePositions);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToInitial(0));
+  }
+
+  @override
+  void dispose() {
+    _positionsListener.itemPositions.removeListener(_handlePositions);
+    super.dispose();
+  }
+
+  void _jumpToInitial(int attempt) {
+    if (!mounted || _initialIndex <= 0) return;
+    if (_scrollController.isAttached) {
+      _scrollController.jumpTo(index: _initialIndex, alignment: 0.04);
+      return;
+    }
+    if (attempt < 8) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _jumpToInitial(attempt + 1),
+      );
+    }
+  }
+
+  void _handlePositions() {
+    if (!mounted) return;
+    final positions = _positionsListener.itemPositions.value;
+    if (positions.isEmpty) return;
+    ItemPosition? top;
+    for (final position in positions) {
+      if (position.index < 0 || position.index >= widget.verses.length) {
+        continue;
+      }
+      if (position.itemTrailingEdge <= 0.05) continue;
+      if (top == null || position.itemLeadingEdge < top.itemLeadingEdge) {
+        top = position;
+      }
+    }
+    if (top == null) return;
+    final verse = widget.verses[top.index];
+    if (verse.key == _announcedKey) return;
+    _announcedKey = verse.key;
+    widget.onVisibleVerse(verse);
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollablePositionedList.builder(
+    itemScrollController: _scrollController,
+    itemPositionsListener: _positionsListener,
     padding: const EdgeInsets.fromLTRB(18, 18, 18, 110),
-    itemCount: verses.length,
-    separatorBuilder: (_, __) => const SizedBox(height: 14),
+    itemCount: widget.verses.length,
     itemBuilder:
-        (context, index) => _VerseCard(
-          verse: verses[index],
-          settings: settings,
-          active: playingVerse == verses[index].key,
-          onPlay: () => onPlay(verses[index]),
-          onReflect: () => onReflect(verses[index]),
-          onWord: onWord,
+        (context, index) => Padding(
+          padding: EdgeInsets.only(
+            bottom: index == widget.verses.length - 1 ? 0 : 14,
+          ),
+          child: _VerseCard(
+            verse: widget.verses[index],
+            settings: widget.settings,
+            active: widget.playingVerse == widget.verses[index].key,
+            onPlay: () => widget.onPlay(widget.verses[index]),
+            onReflect: () => widget.onReflect(widget.verses[index]),
+            onWord: widget.onWord,
+          ),
         ),
   );
 }
@@ -1483,20 +2034,26 @@ class _VerseCardState extends State<_VerseCard> {
 class _MushafPageMode extends StatefulWidget {
   const _MushafPageMode({
     required this.page,
+    required this.surahId,
     required this.settings,
+    required this.initialVerseKey,
     required this.onArabicSizeChanged,
     required this.playingVerse,
     required this.translationRevealed,
     required this.onTapTranslation,
     required this.onPageChanged,
+    required this.onProgress,
   });
   final int page;
+  final int surahId;
   final QuranSettings settings;
+  final String? initialVerseKey;
   final ValueChanged<double> onArabicSizeChanged;
   final String? playingVerse;
   final bool translationRevealed;
   final VoidCallback onTapTranslation;
   final ValueChanged<int> onPageChanged;
+  final ValueChanged<QuranProgress> onProgress;
 
   @override
   State<_MushafPageMode> createState() => _MushafPageModeState();
@@ -1518,6 +2075,7 @@ class _MushafPageModeState extends State<_MushafPageMode> {
   double _pinchStartArabicSize = 30;
   double _lastPinchSize = 30;
   int _pageRequest = 0;
+  bool _initialVerseConsumed = false;
 
   @override
   void initState() {
@@ -1644,16 +2202,28 @@ class _MushafPageModeState extends State<_MushafPageMode> {
 
   void _recordPageViewed(int page, [List<QuranVerse>? verses]) {
     if (verses != null && verses.isNotEmpty) {
-      final first = verses.first;
+      final inSurah = verses
+          .where((verse) => verse.surahId == widget.surahId)
+          .toList();
+      final pool = inSurah.isEmpty ? verses : inSurah;
+      var chosen = pool.first;
+      final preferred = widget.initialVerseKey;
+      if (!_initialVerseConsumed) {
+        _initialVerseConsumed = true;
+        if (preferred != null) {
+          final match = pool.where((verse) => verse.key == preferred);
+          if (match.isNotEmpty) chosen = match.first;
+        }
+      }
+      final progress = QuranProgress(
+        surahId: chosen.surahId,
+        verseKey: chosen.key,
+        page: page,
+      );
+      widget.onProgress(progress);
       unawaited(
         QuranRepository.instance
-            .saveProgress(
-              QuranProgress(
-                surahId: first.surahId,
-                verseKey: first.key,
-                page: page,
-              ),
-            )
+            .saveProgress(progress)
             .catchError((_) {}),
       );
       return;

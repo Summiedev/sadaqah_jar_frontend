@@ -11,6 +11,7 @@ import '../../core/animations.dart';
 import '../../core/act_store.dart';
 import '../../services/streak_progress_widget_service.dart';
 import '../../services/connectivity_service.dart';
+import '../../services/quran_download_service.dart';
 import '../../services/queue_sync_service.dart';
 import '../../widgets/motion.dart';
 import '../home/home_screen.dart';
@@ -94,6 +95,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
   void _syncQueueBestEffort() {
     unawaited(_syncQueue());
+    unawaited(QuranDownloadService.instance.resumePendingSurahDownloads());
   }
 
   Future<void> _syncQueue() async {

@@ -88,6 +88,51 @@ void main() {
       expect(restored.verseKey, expected.verseKey);
       expect(restored.page, expected.page);
     });
+
+    test('each surah keeps its own resume position', () async {
+      SharedPreferences.setMockInitialValues({});
+      const kahf = QuranProgress(
+        surahId: 18,
+        verseKey: '18:10',
+        page: 295,
+      );
+      const baqarah = QuranProgress(
+        surahId: 2,
+        verseKey: '2:255',
+        page: 42,
+      );
+
+      await QuranRepository.instance.saveProgress(kahf);
+      await QuranRepository.instance.saveProgress(baqarah);
+
+      final restoredKahf = await QuranRepository.instance.loadSurahProgress(
+        18,
+      );
+      final restoredBaqarah = await QuranRepository.instance.loadSurahProgress(
+        2,
+      );
+      expect(restoredKahf?.verseKey, '18:10');
+      expect(restoredKahf?.page, 295);
+      expect(restoredBaqarah?.verseKey, '2:255');
+      expect(restoredBaqarah?.page, 42);
+      // The global position still points at the most recent reading.
+      expect((await QuranRepository.instance.loadProgress()).surahId, 2);
+      final all = await QuranRepository.instance.allSurahProgress();
+      expect(all.keys, containsAll(<int>[2, 18]));
+      expect(all[18]?.verseKey, '18:10');
+    });
+
+    test('legacy single-position progress seeds its surah resume', () async {
+      SharedPreferences.setMockInitialValues({
+        'mizan.quran.progress':
+            '{"surahId":36,"verseKey":"36:12","page":445}',
+      });
+
+      final restored = await QuranRepository.instance.loadSurahProgress(36);
+      expect(restored?.verseKey, '36:12');
+      expect(restored?.page, 445);
+      expect(await QuranRepository.instance.loadSurahProgress(1), isNull);
+    });
   });
 
   group('C4: API response parsing safety', () {

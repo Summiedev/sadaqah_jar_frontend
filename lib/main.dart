@@ -147,12 +147,22 @@ Future<void> _finishStartup(Future<FirebaseApp> firebaseReady) async {
     await firebaseReady;
   } catch (_) {}
 
-  // These services are not required to draw the first screen.
+  // These services are not required to draw the first screen. Initialize
+  // each one independently so a failure in one plugin cannot prevent the
+  // others (notably resuming Quran downloads) from starting.
   try {
     await HomeWidget.registerInteractivityCallback(_widgetInteractionCallback);
+  } catch (_) {}
+  try {
     await OfflineActionQueue.instance.initialize();
+  } catch (_) {}
+  try {
     await LockScreenWidgetService.instance.initialize();
+  } catch (_) {}
+  try {
     await NextPrayerWidgetService.instance.start();
+  } catch (_) {}
+  try {
     await QuranDownloadService.instance.reconcile();
   } catch (_) {}
 }

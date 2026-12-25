@@ -68,17 +68,30 @@ class QuranDownloadService {
   }
 
   Future<void> reconcile() async {
-    if (kIsWeb) return;
-    await initialize();
-    final status = await QuranRepository.instance.loadDownloadStatus();
-    if (status.state == QuranDownloadState.downloading ||
-        status.state == QuranDownloadState.queued ||
-        status.state == QuranDownloadState.waitingForNetwork) {
+    final repository = QuranRepository.instance;
+    if (!kIsWeb) await initialize();
+    final status = await repository.loadDownloadStatus();
+    if (!kIsWeb &&
+        (status.state == QuranDownloadState.downloading ||
+            status.state == QuranDownloadState.queued ||
+            status.state == QuranDownloadState.waitingForNetwork)) {
       await enqueue();
     } else {
-      QuranRepository.instance.emitDownloadStatus(status);
+      repository.emitDownloadStatus(status);
     }
+    unawaited(repository.resumeRequestedSurahs());
   }
+
+  /// Saves a single surah for offline reading without blocking the reader.
+  /// The request is persisted in [QuranRepository] so a dropped connection or
+  /// app restart resumes from the pages already completed.
+  Future<void> requestSurahDownload(int surahId) =>
+      QuranRepository.instance.requestSurahDownload(surahId);
+
+  /// Retries any surah downloads that were interrupted. Called on startup,
+  /// app resume and when connectivity returns.
+  Future<void> resumePendingSurahDownloads() =>
+      QuranRepository.instance.resumeRequestedSurahs();
 
   Future<void> enqueue() async {
     if (kIsWeb) {
