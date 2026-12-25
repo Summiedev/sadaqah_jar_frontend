@@ -1093,10 +1093,12 @@ class _JarHero extends ConsumerWidget {
                   children: [
                     // Warm halo that breathes continuously. Its warmth follows
                     // the last act: bright and warm right after giving, cooling
-                    // to a quiet ember over the next two hours.
+                    // to a quiet ember over the next two hours. The colour is
+                    // fixed warm bronze rather than `colors.accent`, so a text
+                    // contrast tweak can never dim the jar again.
                     JarIdleGlow(
                       intensity: 0.75 + 0.55 * progress,
-                      color: colors.accent,
+                      color: const Color(0xFFE8B377),
                       lastActAt: acts.lastActAt,
                       child: const SizedBox(width: 88, height: 88),
                     ),
