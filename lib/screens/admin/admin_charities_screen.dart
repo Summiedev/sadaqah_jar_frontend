@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../services/backend_api.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
+import '../../widgets/mizan_network_image.dart';
 
 class AdminCharitiesScreen extends StatefulWidget {
   const AdminCharitiesScreen({super.key});
@@ -754,7 +755,7 @@ class _DonationAdminCard extends StatelessWidget {
                             Icons.volunteer_activism_outlined,
                             color: colors.primary,
                           )
-                          : Image.network(
+                          : MizanNetworkImage(
                             donation.imageUrls.first,
                             fit: BoxFit.cover,
                             errorBuilder:

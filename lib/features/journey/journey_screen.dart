@@ -21,6 +21,7 @@ import 'quran/quran_data.dart';
 import 'reflection_action_suggestion.dart';
 import '../../widgets/mizan_async_state.dart';
 import '../../widgets/journal_paper.dart';
+import '../../core/formatting.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 class JourneyScreen extends StatefulWidget {
@@ -594,20 +595,7 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
     );
   }
 
-  String _labelFor(DateTime? date) {
-    if (date == null) return 'Earlier';
-    final now = DateTime.now();
-    final diff =
-        DateTime(
-          now.year,
-          now.month,
-          now.day,
-        ).difference(DateTime(date.year, date.month, date.day)).inDays;
-    if (diff == 0) return 'Today';
-    if (diff == 1) return 'Yesterday';
-    if (diff < 7) return 'This week';
-    return 'Earlier';
-  }
+  String _labelFor(DateTime? date) => MizanFormat.sectionLabel(date);
 }
 
 class _Reflection {
@@ -2944,21 +2932,4 @@ class _ReflectionDetailPageState extends State<_ReflectionDetailPage> {
   }
 }
 
-String _date(DateTime? value) {
-  if (value == null) return '';
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  return '${value.day} ${months[value.month - 1]} ${value.year}';
-}
+String _date(DateTime? value) => MizanFormat.shortDate(value);

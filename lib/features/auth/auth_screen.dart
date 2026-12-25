@@ -9,6 +9,7 @@ import '../../core/theme/theme_extensions.dart';
 import '../../core/animations.dart';
 import '../../services/backend_api.dart';
 import 'verification_screen.dart';
+import '../../widgets/mizan_network_image.dart';
 
 String _authErrorMessage(Object error, {required bool signingIn}) {
   if (error is BackendApiException) {
@@ -839,12 +840,10 @@ class _GoogleFavicon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Image.network(
+    return MizanNetworkImage(
       'https://www.google.com/favicon.ico',
       width: 20,
       height: 20,
-      cacheWidth: 40,
-      cacheHeight: 40,
       errorBuilder:
           (_, __, ___) =>
               Icon(Icons.g_mobiledata, size: 20, color: context.colors.primary),

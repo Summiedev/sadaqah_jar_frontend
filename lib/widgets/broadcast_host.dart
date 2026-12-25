@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/theme/theme_extensions.dart';
 import '../services/backend_api.dart';
+import '../widgets/mizan_network_image.dart';
 
 /// Checks once per app session so route changes cannot repeatedly show a campaign.
 class BroadcastHost extends StatefulWidget {
@@ -100,7 +101,7 @@ class _BroadcastHostState extends State<BroadcastHost> {
                 if (broadcast.imageUrl?.isNotEmpty == true) ...[
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: Image.network(broadcast.imageUrl!, height: 150, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                    child: MizanNetworkImage(broadcast.imageUrl!, height: 150, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
                   ),
                   const SizedBox(height: 12),
                 ],

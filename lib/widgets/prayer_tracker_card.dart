@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/prayer_countdown_service.dart';
 import '../services/backend_api.dart';
 import '../core/haptics.dart';
+import '../core/formatting.dart';
 import '../core/prayer_completion_store.dart';
 import '../core/theme/design_tokens.dart';
 import '../core/theme/theme_extensions.dart';
@@ -322,11 +323,8 @@ class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
     );
   }
 
-  String _formatTime(PrayerTime p) {
-    final hour12 = p.hour % 12 == 0 ? 12 : p.hour % 12;
-    final period = p.hour < 12 ? 'AM' : 'PM';
-    return '${hour12.toString().padLeft(2, '0')}:${p.minute.toString().padLeft(2, '0')} $period';
-  }
+  String _formatTime(PrayerTime p) =>
+      MizanFormat.clock(context, hour: p.hour, minute: p.minute);
 
   Future<void> _undo(String name) async {
     final store = ref.read(prayerCompletionProvider);

@@ -58,6 +58,7 @@ import 'services/location_service.dart';
 import 'services/notification_route_resolver.dart';
 import 'services/streak_progress_widget_service.dart';
 import 'core/theme/mizan_text_scale.dart';
+import 'widgets/notification_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 
@@ -526,36 +527,28 @@ class _MizanAppState extends ConsumerState<MizanApp>
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _consumePendingNotification(),
     );
-    // Listen for foreground messages and show an in-app banner (SnackBar)
+    // Listen for foreground messages and show a quiet in-app banner.
     PushNotificationService.instance.onForegroundMessage.listen((message) {
       final notification = message.notification;
       final data = message.data;
       final path = data['deep_link'] ?? data['path'] ?? data['link'];
-      if (notification != null && mounted) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final messenger = _rootScaffoldMessengerKey.currentState;
-          if (messenger == null) return;
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                '${notification.title ?? ''}\n${notification.body ?? ''}',
-              ),
-              action:
-                  path != null
-                      ? SnackBarAction(
-                        label: 'Open',
-                        onPressed: () {
-                          if (mounted && path.isNotEmpty) {
-                            ref.read(routerProvider).push(path);
-                          }
-                        },
-                      )
-                      : null,
-              duration: const Duration(seconds: 6),
-            ),
-          );
-        });
-      }
+      final title = notification?.title ?? data['title']?.toString();
+      final body = notification?.body ?? data['body']?.toString();
+      if (title == null || title.isEmpty || !mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final context = _rootNavigatorKey.currentContext;
+        if (context == null) return;
+        MizanBanner.show(
+          context,
+          title: title,
+          body: body,
+          onTap:
+              path != null && path.isNotEmpty
+                  ? () => ref.read(routerProvider).push(path)
+                  : null,
+        );
+      });
     });
   }
 

@@ -5,6 +5,7 @@ import '../../core/theme/theme_extensions.dart';
 import '../../features/journey/book_reader_screen.dart';
 import '../../services/backend_api.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
+import '../../widgets/mizan_network_image.dart';
 
 class AdminBooksScreen extends StatefulWidget {
   const AdminBooksScreen({super.key});
@@ -903,7 +904,7 @@ class _Cover extends StatelessWidget {
         child:
             url == null || url!.isEmpty
                 ? Icon(Icons.menu_book_rounded, color: colors.primary)
-                : Image.network(
+                : MizanNetworkImage(
                   url!,
                   fit: BoxFit.cover,
                   errorBuilder:

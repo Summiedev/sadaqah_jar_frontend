@@ -8,6 +8,7 @@ import '../../services/book_offline_store.dart';
 import '../../widgets/mizan_async_state.dart';
 import 'book_reader_screen.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
+import '../../widgets/mizan_network_image.dart';
 
 class BooksListScreen extends ConsumerStatefulWidget {
   const BooksListScreen({super.key});
@@ -149,7 +150,7 @@ class _BooksListScreenState extends ConsumerState<BooksListScreen> {
                               book.coverUrl != null && book.coverUrl!.isNotEmpty
                                   ? ClipRRect(
                                     borderRadius: BorderRadius.circular(12),
-                                    child: Image.network(
+                                    child: MizanNetworkImage(
                                       book.coverUrl!,
                                       fit: BoxFit.cover,
                                       width: 52,

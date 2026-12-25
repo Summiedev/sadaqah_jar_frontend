@@ -31,6 +31,12 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # Disk-cached network images so book covers and charity photos are not
+  # re-downloaded from R2 on every visit (and survive a cold start offline).
+  cached_network_image: ^3.4.1
+  # Locale-aware dates and times (Today / Yesterday, month names, 12-24h).
+  intl: ^0.20.2
+
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8

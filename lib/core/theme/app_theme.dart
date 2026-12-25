@@ -140,7 +140,9 @@ class MizanColors extends ThemeExtension<MizanColors> {
     surfaceContainerHigh: Color(0xFFEDE0D1),
     textPrimary: kInk,
     textSecondary: kMuted,
-    textMuted: kMutedLight,
+    // #83766A only reached 3.86:1 on paper — below AA for small text. This is
+    // 5.2:1 and still reads as a soft caption colour.
+    textMuted: Color(0xFF6F6257),
     textDisabled: Color(0xFFA99D92),
     textInverse: Color(0xFFFFF8EF),
     primary: kBronze,
@@ -149,7 +151,10 @@ class MizanColors extends ThemeExtension<MizanColors> {
     onPrimaryContainer: Color(0xFF2C1B0F),
     secondary: kSage,
     secondaryContainer: kSoftSage,
-    accent: kBronzeLight,
+    // Accent is used as small uppercase text ("MY SADAQAH JAR") as well as for
+    // decoration. kBronzeLight was 2.67:1 there; this is 5.2:1. Decorative
+    // glows keep using kBronzeLight directly.
+    accent: Color(0xFF845C34),
     accentSoft: kClayPale,
     border: kLine,
     borderSubtle: Color(0xFFEDE3D9),

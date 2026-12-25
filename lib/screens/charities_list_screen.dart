@@ -8,6 +8,7 @@ import '../widgets/mizan_async_state.dart';
 import '../widgets/mizan_surface.dart';
 import '../services/backend_api.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
+import '../widgets/mizan_network_image.dart';
 
 class CharitiesListScreen extends StatefulWidget {
   const CharitiesListScreen({super.key});
@@ -317,7 +318,7 @@ class _DonationCard extends StatelessWidget {
                           Icons.volunteer_activism_outlined,
                           color: context.colors.primary,
                         )
-                        : Image.network(
+                        : MizanNetworkImage(
                           donation.imageUrls.first,
                           fit: BoxFit.cover,
                           errorBuilder:
@@ -406,7 +407,7 @@ class _ImageCarouselState extends State<_ImageCarousel> {
               itemCount: widget.urls.length,
               onPageChanged: (value) => setState(() => _index = value),
               itemBuilder:
-                  (_, i) => Image.network(
+                  (_, i) => MizanNetworkImage(
                     widget.urls[i],
                     fit: BoxFit.cover,
                     errorBuilder:
