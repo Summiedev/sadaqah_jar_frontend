@@ -1,5 +1,6 @@
 ﻿import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../core/theme/theme_extensions.dart';
@@ -21,17 +22,42 @@ class _NotificationPreferencesScreenState
   bool _loading = true;
   bool _saving = false;
   bool _allEnabled = true;
+  bool _pendingAutoSave = false;
+  bool _permissionChecked = false;
   Timer? _autoSaveDebounce;
 
-  /// Preference switches save themselves. The screen used to require finding
-  /// and pressing a Save button far below the fold, so a toggle looked like it
-  /// had done nothing.
+  @override
+  void dispose() {
+    _autoSaveDebounce?.cancel();
+    super.dispose();
+  }
+
+  /// Preference switches save themselves, debounced so quick taps coalesce
+  /// into one request. The screen used to require finding and pressing a Save
+  /// button far below the fold, so a toggle looked like it had done nothing.
   void _autoSave() {
     _autoSaveDebounce?.cancel();
-    _autoSaveDebounce = Timer(const Duration(milliseconds: 450), () {
-      if (mounted && !_saving) _save();
-    });
+    _autoSaveDebounce = Timer(
+      const Duration(milliseconds: 450),
+      _flushAutoSave,
+    );
   }
+
+  Future<void> _flushAutoSave() async {
+    if (!mounted) return;
+    if (_saving) {
+      // A request is already in flight: run again once it finishes rather
+      // than dropping the latest change on the floor.
+      _pendingAutoSave = true;
+      return;
+    }
+    await _save(showFeedback: false);
+    if (_pendingAutoSave && mounted) {
+      _pendingAutoSave = false;
+      await _flushAutoSave();
+    }
+  }
+
   String _frequency = 'medium';
   Map<String, bool> _categories = {};
   Map<String, String> _categoryLabels = {};
@@ -92,28 +118,29 @@ class _NotificationPreferencesScreenState
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool showFeedback = true}) async {
+    if (_saving) {
+      if (!showFeedback) _pendingAutoSave = true;
+      return;
+    }
+    _autoSaveDebounce?.cancel();
     setState(() => _saving = true);
+    String? warning;
     try {
-      if (_requiresPrayerLocation) {
-        // Prayer-relative reminders cannot be calculated from a timezone
-        // alone. Resolve the location before changing the backend preference,
-        // otherwise the toggle would appear enabled while no Salah schedule
-        // could ever be created.
-        if (await LocationService.instance.getStoredPosition() == null) {
-          await LocationService.instance.getCurrentPosition();
+      // Ask for device notification permission once per session, on the first
+      // save that leaves notifications enabled. A denial must never block
+      // saving the preference itself: the backend still stores it, and the
+      // person can grant permission later from device settings.
+      if (_allEnabled && !_permissionChecked) {
+        _permissionChecked = true;
+        final allowed =
+            await PushNotificationService.instance.enableForReminders();
+        if (!allowed) {
+          warning =
+              kIsWeb
+                  ? 'Preferences saved. Push reminders are delivered on the Mizan mobile app.'
+                  : 'Preferences saved. Allow notifications for Mizan in device settings to receive reminders.';
         }
-        if (await LocationService.instance.getStoredPosition() == null) {
-          throw StateError(
-            'Location access is needed to schedule Salah and Nawafil reminders at your local prayer times.',
-          );
-        }
-      }
-      if (_allEnabled &&
-          !await PushNotificationService.instance.enableForReminders()) {
-        throw StateError(
-          'Notification permission is required to enable notifications.',
-        );
       }
       await BackendApi.instance.updateNotificationPreferences(
         allEnabled: _allEnabled,
@@ -130,46 +157,40 @@ class _NotificationPreferencesScreenState
       final prayerLocationAvailable =
           await LocationService.instance.getStoredPosition() != null;
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      if (showFeedback) {
+        final locationNote =
             _allEnabled &&
                     (_categories['prayer_fardh'] ?? true) &&
                     !prayerLocationAvailable
                 ? 'Preferences saved. Allow location access so Mizan can schedule Salah at your local prayer times.'
-                : 'Notification preferences saved.',
-          ),
-        ),
-      );
+                : null;
+        _showSnack(
+          warning ?? locationNote ?? 'Notification preferences saved.',
+        );
+      } else if (warning != null) {
+        _showSnack(warning);
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Could not save preferences: ${backendErrorMessage(e, fallback: 'Please try again.')}',
-            ),
-          ),
+        _showSnack(
+          'Could not save preferences: ${backendErrorMessage(e, fallback: 'Please try again.')}',
         );
       }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() => _saving = false);
+        if (_pendingAutoSave) {
+          _pendingAutoSave = false;
+          _autoSave();
+        }
+      }
     }
   }
 
-  bool get _requiresPrayerLocation {
-    if (!_allEnabled) return false;
-    final salahEnabled = _categories['prayer_fardh'] ?? true;
-    final naflEnabled = _categories['prayer_nafl'] ?? true;
-    final prayers = _nestedPreference('prayer_reminders');
-    const prayerNames = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
-    final hasEnabledSalah = prayerNames.any((prayer) {
-      final raw = prayers[prayer];
-      if (raw is Map) return raw['enabled'] as bool? ?? true;
-      return raw is! bool || raw;
-    });
-    final nawafilEnabled =
-        _reminderPreferences['nawafil_after_salah'] as bool? ?? false;
-    return (salahEnabled && hasEnabledSalah) || (naflEnabled && nawafilEnabled);
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _sendTestNotification() async {
@@ -229,69 +250,135 @@ class _NotificationPreferencesScreenState
                 ? Center(
                   child: CircularProgressIndicator(color: colors.primary),
                 )
-                : ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                  children: [
-                    _buildMasterToggle(),
-                    const SizedBox(height: 16),
-                    _buildFrequencySection(),
-                    const SizedBox(height: 16),
-                    _buildQuietHoursSection(),
-                    const SizedBox(height: 16),
-                    _buildSalahSection(),
-                    const SizedBox(height: 16),
-                    _buildAdditionalWorshipSection(),
-                    const SizedBox(height: 16),
-                    _buildDailyTimeSection(),
-                    const SizedBox(height: 16),
-                    _buildCategorySection(),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: colors.primary,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
+                : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final horizontal =
+                        constraints.maxWidth < 380 ? 14.0 : 20.0;
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 680),
+                        child: ListView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: EdgeInsets.fromLTRB(
+                            horizontal,
+                            8,
+                            horizontal,
+                            32,
                           ),
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                        ),
-                        onPressed: _saving ? null : _save,
-                        child:
-                            _saving
-                                ? SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color:
-                                        Theme.of(context).colorScheme.onPrimary,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.cloud_done_rounded,
+                                    size: 15,
+                                    color: colors.textMuted,
                                   ),
-                                )
-                                : Text(
-                                  'Save Preferences',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color:
-                                        Theme.of(context).colorScheme.onPrimary,
-                                    fontWeight: FontWeight.w700,
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'Changes save automatically as you toggle.',
+                                      style: TextStyle(
+                                        color: colors.textMuted,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            _buildMasterToggle(),
+                            const SizedBox(height: 16),
+                            _buildFrequencySection(),
+                            const SizedBox(height: 16),
+                            _buildQuietHoursSection(),
+                            const SizedBox(height: 16),
+                            _buildSalahSection(),
+                            const SizedBox(height: 16),
+                            _buildAdditionalWorshipSection(),
+                            const SizedBox(height: 16),
+                            _buildDailyTimeSection(),
+                            const SizedBox(height: 16),
+                            _buildCategorySection(),
+                            const SizedBox(height: 24),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: colors.primary,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 16,
                                   ),
                                 ),
+                                onPressed: _saving ? null : _save,
+                                child:
+                                    _saving
+                                        ? SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color:
+                                                Theme.of(
+                                                  context,
+                                                ).colorScheme.onPrimary,
+                                          ),
+                                        )
+                                        : Text(
+                                          'Save Preferences',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            color:
+                                                Theme.of(
+                                                  context,
+                                                ).colorScheme.onPrimary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 15,
+                                  ),
+                                ),
+                                onPressed:
+                                    _saving ? null : _sendTestNotification,
+                                icon: const Icon(
+                                  Icons.notifications_active_outlined,
+                                ),
+                                label: const Text('Send test notification'),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: _saving ? null : _sendTestNotification,
-                        icon: const Icon(Icons.notifications_active_outlined),
-                        label: const Text('Send test notification'),
-                      ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
       ),
     );
+  }
+
+  void _toggleAll(bool value) {
+    setState(() {
+      _allEnabled = value;
+      if (value) _permissionChecked = false;
+    });
+    _autoSave();
   }
 
   Widget _buildMasterToggle() {
@@ -303,27 +390,27 @@ class _NotificationPreferencesScreenState
       color: colors.surfaceElevated,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         side: BorderSide(color: colors.border),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
         child: SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
-        title: Text(
-          'Enable All Notifications',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
+          title: Text(
+            'Enable All Notifications',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-        subtitle: Text(
-          'Master toggle for every reminder category.',
-          style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
-        ),
+          subtitle: Text(
+            'Master toggle for every reminder category.',
+            style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+          ),
           value: _allEnabled,
-          onChanged: (v) => setState(() => _allEnabled = v),
+          onChanged: _toggleAll,
           activeThumbColor: colors.primary,
         ),
       ),
@@ -348,7 +435,10 @@ class _NotificationPreferencesScreenState
               padding: const EdgeInsets.only(bottom: 8),
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
-                onTap: () => setState(() => _frequency = freq),
+                onTap: () {
+                  setState(() => _frequency = freq);
+                  _autoSave();
+                },
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -424,24 +514,38 @@ class _NotificationPreferencesScreenState
           ),
           if (_quietHoursEnabled) ...[
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _TimeField(
-                    label: 'Start',
-                    value: _quietStart,
-                    onChanged: (v) => setState(() => _quietStart = v),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _TimeField(
-                    label: 'End',
-                    value: _quietEnd,
-                    onChanged: (v) => setState(() => _quietEnd = v),
-                  ),
-                ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 290;
+                final start = _TimeField(
+                  label: 'Start',
+                  value: _quietStart,
+                  onChanged: (v) {
+                    setState(() => _quietStart = v);
+                    _autoSave();
+                  },
+                );
+                final end = _TimeField(
+                  label: 'End',
+                  value: _quietEnd,
+                  onChanged: (v) {
+                    setState(() => _quietEnd = v);
+                    _autoSave();
+                  },
+                );
+                if (compact) {
+                  return Column(
+                    children: [start, const SizedBox(height: 10), end],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: start),
+                    const SizedBox(width: 12),
+                    Expanded(child: end),
+                  ],
+                );
+              },
             ),
           ],
         ],
@@ -469,7 +573,10 @@ class _NotificationPreferencesScreenState
                 ),
               ),
               value: _categories[key] ?? true,
-              onChanged: (v) => setState(() => _categories[key] = v),
+              onChanged: (v) {
+                setState(() => _categories[key] = v);
+                _autoSave();
+              },
               activeThumbColor: colors.primary,
             ),
         ],
@@ -496,12 +603,14 @@ class _NotificationPreferencesScreenState
             'prayer_reminders': prayers,
           },
     );
+    _autoSave();
   }
 
   void _setReminderPreference(String key, bool value) {
     setState(() {
       _reminderPreferences = {..._reminderPreferences, key: value};
     });
+    _autoSave();
   }
 
   Widget _buildAdditionalWorshipSection() {
@@ -583,9 +692,11 @@ class _NotificationPreferencesScreenState
       subtitle: 'Use your local prayer times and choose a gentle lead-in.',
       child: Column(
         children: [
-          for (final prayer in prayers)
+          for (var i = 0; i < prayers.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
             Builder(
               builder: (context) {
+                final prayer = prayers[i];
                 final raw = settings[prayer];
                 final item =
                     raw is Map
@@ -593,57 +704,67 @@ class _NotificationPreferencesScreenState
                         : <String, dynamic>{};
                 final enabled = item['enabled'] as bool? ?? true;
                 final offset = (item['offset_minutes'] as num?)?.toInt() ?? 0;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
+                final selectedOffset =
+                    offsets.containsKey(offset) ? offset : 0;
+                return Container(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainer,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            labels[prayer]!,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          value: enabled,
-                          activeThumbColor: colors.primary,
-                          onChanged:
-                              (value) =>
-                                  _setSalahPreference(prayer, 'enabled', value),
+                      SwitchListTile.adaptive(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      DropdownButton<int>(
-                        value: offsets.containsKey(offset) ? offset : 0,
+                        dense: true,
+                        title: Text(
+                          labels[prayer]!,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        value: enabled,
+                        activeThumbColor: colors.primary,
                         onChanged:
-                            enabled
-                                ? (value) {
-                                  if (value != null) {
-                                    _setSalahPreference(
-                                      prayer,
-                                      'offset_minutes',
-                                      value,
-                                    );
-                                  }
-                                }
-                                : null,
-                        items:
-                            offsets.entries
-                                .map(
-                                  (entry) => DropdownMenuItem<int>(
-                                    value: entry.key,
-                                    child: Text(entry.value),
-                                  ),
-                                )
-                                .toList(),
+                            (value) =>
+                                _setSalahPreference(prayer, 'enabled', value),
                       ),
+                      if (enabled)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final entry in offsets.entries)
+                                ChoiceChip(
+                                  label: Text(entry.value),
+                                  selected: selectedOffset == entry.key,
+                                  showCheckmark: false,
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  onSelected:
+                                      (_) => _setSalahPreference(
+                                        prayer,
+                                        'offset_minutes',
+                                        entry.key,
+                                      ),
+                                ),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 );
               },
             ),
+          ],
         ],
       ),
     );
@@ -687,27 +808,56 @@ class _NotificationPreferencesScreenState
   }) {
     final colors = context.colors;
     final readable = value == null ? null : _readableTime(value);
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(title, style: TextStyle(color: colors.textPrimary)),
-      subtitle: Text(
-        readable == null ? subtitle : '$subtitle Â· Custom: $readable',
-        style: TextStyle(color: colors.textSecondary, fontSize: 12),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
         children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  readable == null ? subtitle : 'Custom: $readable',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 12,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
           TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(40, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: colors.border),
+              ),
+            ),
             onPressed: _saving ? null : () => _chooseDailyTime(keyName, value),
-            child: Text(value ?? 'Set time'),
+            child: Text(readable ?? 'Set'),
           ),
           if (value != null)
             IconButton(
               tooltip: 'Use suggested time',
+              visualDensity: VisualDensity.compact,
               onPressed: _saving ? null : () => _setDailyTime(keyName, null),
               icon: Icon(
                 Icons.restart_alt_rounded,
                 color: colors.iconSecondary,
+                size: 20,
               ),
             ),
         ],
@@ -755,6 +905,7 @@ class _NotificationPreferencesScreenState
             'daily_times': times,
           },
     );
+    _autoSave();
   }
 }
 
@@ -771,35 +922,40 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceElevated,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: context.colors.border),
+    final colors = context.colors;
+    return Material(
+      color: colors.surfaceElevated,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: colors.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: context.colors.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            style: TextStyle(
-              color: context.colors.textSecondary,
-              fontSize: 12.5,
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.5,
+                height: 1.35,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
       ),
     );
   }

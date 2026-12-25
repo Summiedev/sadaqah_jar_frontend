@@ -755,84 +755,15 @@ class _FamilyJarPainter extends CustomPainter {
         final r = (0.6 + rng.nextDouble() * 1.8) * s;
         canvas.drawCircle(Offset(xx, yy), r, speck);
       }
-      // Warm fire: a flickering core sitting inside the lit part of the jar.
-      // This is drawn *inside* the clip so it reads as light within the clay,
-      // not a halo behind an opaque body (which is why it was invisible
-      // before).
-      final flicker = 0.74 + 0.26 * math.sin(fire * math.pi * 2);
-      final coreY = innerBottom - lightH * 0.42;
-      final coreR = (lightH * 0.72 + 12 * s) * flicker;
-      final corePaint =
-          Paint()
-            ..shader = RadialGradient(
-              colors: [
-                const Color(0xFFFFE0B0).withValues(alpha: 0.62 * flicker),
-                const Color(0xFFFFB264).withValues(alpha: 0.34 * flicker),
-                const Color(0xFFFF9A45).withValues(alpha: 0.10 * flicker),
-                Colors.transparent,
-              ],
-              stops: const [0.0, 0.42, 0.72, 1.0],
-            ).createShader(
-              Rect.fromCircle(center: Offset(cx, coreY), radius: coreR),
-            );
-      canvas.drawCircle(Offset(cx, coreY), coreR, corePaint);
-
-      // Embers drifting up through the water, phased off the same clock so the
-      // motion loops without popping.
-      for (var i = 0; i < 6; i++) {
-        final phase = (fire + i * 0.17) % 1.0;
-        final yy = innerBottom - phase * lightH;
-        final xx =
-            cx + math.sin((phase * 2 + i) * math.pi) * 16 * s;
-        final radius = (2.4 - phase * 1.3) * s;
-        if (radius <= 0.2) continue;
-        canvas.drawCircle(
-          Offset(xx, yy),
-          radius,
-          Paint()
-            ..color = const Color(0xFFFFD9A3).withValues(
-              alpha: 0.55 * (1 - phase),
-            ),
-        );
-      }
-
       canvas.restore();
-
-      // Soft halo at the surface of the light
-      final surfacePaint =
-          Paint()
-            ..shader = RadialGradient(
-              colors: [
-                const Color(0xFFFFC98A).withValues(alpha: 0.40 * flicker),
-                Colors.transparent,
-              ],
-            ).createShader(
-              Rect.fromCircle(center: Offset(cx, lightTop), radius: 46 * s),
-            );
-      canvas.drawCircle(Offset(cx, lightTop), 46 * s, surfacePaint);
     }
 
-    // A faint ember even when the jar is empty, so it never looks switched
-    // off on a fresh day (and so the "fire" is visible immediately).
+    // Living fire, drawn over the clay body and clipped inside the jar. It
+    // always burns a little (even on an empty jar), and grows brighter and
+    // taller as the jar fills.
     canvas.save();
     canvas.clipPath(jarPath);
-    final idleFlicker = 0.65 + 0.35 * math.sin(fire * math.pi * 2);
-    final baseCenter = Offset(cx, cy + 44 * s);
-    final baseRadius = 26 * s * idleFlicker;
-    canvas.drawCircle(
-      baseCenter,
-      baseRadius,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            const Color(0xFFFFCB8F).withValues(alpha: 0.34 * idleFlicker),
-            const Color(0xFFFFA95C).withValues(alpha: 0.14 * idleFlicker),
-            Colors.transparent,
-          ],
-        ).createShader(
-          Rect.fromCircle(center: baseCenter, radius: baseRadius),
-        ),
-    );
+    _paintJarFire(canvas, cx: cx, cy: cy, s: s, fill: fill, fire: fire);
     canvas.restore();
 
     // Rim
@@ -918,4 +849,220 @@ class _FamilyJarPainter extends CustomPainter {
       old.glow != glow ||
       old.wobble != wobble ||
       old.fire != fire;
+}
+
+/// A single flame tongue: broad base, narrow wavering tip. [phase] is 0..1 and
+/// drives the sway/height flicker so each tongue moves independently.
+Path _flamePath({
+  required double cx,
+  required double baseY,
+  required double height,
+  required double width,
+  required double phase,
+}) {
+  final t = phase * math.pi * 2;
+  final h = height * (0.92 + 0.08 * math.sin(t * 1.7 + phase * 3));
+  final sway = math.sin(t) * width * 0.18;
+  final tipX = cx + math.sin(t + 0.9) * width * 0.42;
+  return Path()
+    ..moveTo(cx, baseY + width * 0.16)
+    ..cubicTo(
+      cx - width * 0.62,
+      baseY + width * 0.08,
+      cx - width * 0.64,
+      baseY - h * 0.30,
+      cx - width * 0.24 + sway,
+      baseY - h * 0.58,
+    )
+    ..cubicTo(
+      cx - width * 0.08 + sway,
+      baseY - h * 0.74,
+      tipX - width * 0.16,
+      baseY - h * 0.86,
+      tipX,
+      baseY - h,
+    )
+    ..cubicTo(
+      cx + width * 0.18 + sway,
+      baseY - h * 0.80,
+      cx + width * 0.40,
+      baseY - h * 0.60,
+      cx + width * 0.50,
+      baseY - h * 0.32,
+    )
+    ..cubicTo(
+      cx + width * 0.64,
+      baseY - h * 0.10,
+      cx + width * 0.44,
+      baseY + width * 0.08,
+      cx,
+      baseY + width * 0.16,
+    )
+    ..close();
+}
+
+/// Paints one flame in three layers (deep orange outer, amber middle, pale
+/// yellow core) so it reads as fire rather than a soft light blob.
+void _paintFlame(
+  Canvas canvas, {
+  required double cx,
+  required double baseY,
+  required double height,
+  required double width,
+  required double phase,
+}) {
+  final bounds = Rect.fromLTRB(
+    cx - width,
+    baseY - height,
+    cx + width,
+    baseY + width * 0.3,
+  );
+
+  _paintFlameLayer(
+    canvas,
+    _flamePath(
+      cx: cx,
+      baseY: baseY,
+      height: height,
+      width: width,
+      phase: phase,
+    ),
+    bounds,
+    const [Color(0xFFFFB43C), Color(0xFFFF7A1A), Color(0xFFE84300)],
+    const [0.0, 0.45, 1.0],
+  );
+
+  _paintFlameLayer(
+    canvas,
+    _flamePath(
+      cx: cx,
+      baseY: baseY - height * 0.02,
+      height: height * 0.68,
+      width: width * 0.66,
+      phase: phase + 0.06,
+    ),
+    bounds,
+    const [Color(0xFFFFE28A), Color(0xFFFFB43C), Color(0xFFFF8A1F)],
+    const [0.0, 0.5, 1.0],
+  );
+
+  _paintFlameLayer(
+    canvas,
+    _flamePath(
+      cx: cx,
+      baseY: baseY - height * 0.04,
+      height: height * 0.40,
+      width: width * 0.36,
+      phase: phase + 0.12,
+    ),
+    bounds,
+    const [Color(0xFFFFFBE8), Color(0xFFFFE9A8), Color(0xFFFFD166)],
+    const [0.0, 0.55, 1.0],
+  );
+}
+
+void _paintFlameLayer(
+  Canvas canvas,
+  Path path,
+  Rect bounds,
+  List<Color> colors,
+  List<double> stops,
+) {
+  final paint =
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: colors,
+          stops: stops,
+        ).createShader(bounds);
+  canvas.drawPath(path, paint);
+}
+
+void _paintJarFire(
+  Canvas canvas, {
+  required double cx,
+  required double cy,
+  required double s,
+  required double fill,
+  required double fire,
+}) {
+  final level = fill.clamp(0.0, 1.0);
+  final intensity = 0.55 + 0.45 * level;
+  final baseY = cy + 63 * s;
+  final t = fire * math.pi * 2;
+
+  // Warm atmosphere around the flame, inside the jar.
+  final haloCenter = Offset(cx, baseY - 20 * s);
+  final haloRadius =
+      (50 + 18 * intensity) * s * (0.94 + 0.06 * math.sin(t * 2));
+  canvas.drawCircle(
+    haloCenter,
+    haloRadius,
+    Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFFFFC56B).withValues(alpha: 0.34 * intensity),
+          const Color(0xFFFF8A2B).withValues(alpha: 0.16 * intensity),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.5, 1.0],
+      ).createShader(Rect.fromCircle(center: haloCenter, radius: haloRadius)),
+  );
+
+  // Smaller tongues behind and beside the main flame.
+  _paintFlame(
+    canvas,
+    cx: cx - 15 * s,
+    baseY: baseY,
+    height: 38 * s * intensity,
+    width: 15 * s,
+    phase: (fire + 0.27) % 1.0,
+  );
+  _paintFlame(
+    canvas,
+    cx: cx + 14 * s,
+    baseY: baseY,
+    height: 34 * s * intensity,
+    width: 14 * s,
+    phase: (fire + 0.61) % 1.0,
+  );
+  _paintFlame(
+    canvas,
+    cx: cx,
+    baseY: baseY + 1 * s,
+    height: 68 * s * intensity,
+    width: 27 * s,
+    phase: fire,
+  );
+  _paintFlame(
+    canvas,
+    cx: cx - 6 * s,
+    baseY: baseY + 1 * s,
+    height: 30 * s * intensity,
+    width: 12 * s,
+    phase: (fire + 0.43) % 1.0,
+  );
+
+  // Sparks drifting upward from the flame.
+  for (var i = 0; i < 7; i++) {
+    final p = (fire * (0.85 + 0.04 * i) + i * 0.137) % 1.0;
+    final rise = (18 + p * (46 + 20 * level)) * s;
+    final x =
+        cx +
+        math.sin((p * 2.2 + i * 0.7) * math.pi) *
+            (11 + i * 1.6) *
+            s *
+            (0.4 + p);
+    final y = baseY - rise;
+    final radius = (2.1 * (1 - p) + 0.45) * s;
+    final color =
+        Color.lerp(const Color(0xFFFFE7A8), const Color(0xFFFF7A1A), p) ??
+        const Color(0xFFFFC56B);
+    canvas.drawCircle(
+      Offset(x, y),
+      radius,
+      Paint()..color = color.withValues(alpha: (1 - p) * 0.85),
+    );
+  }
 }

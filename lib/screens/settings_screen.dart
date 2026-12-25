@@ -71,18 +71,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _toggleFridayReminder(UserProfile profile, bool value) async {
     setState(() {
       _fridayOverride = value;
       _savingReminder = true;
     });
+    var saved = false;
     try {
       if (value) {
-        if (!await PushNotificationService.instance.enableForReminders()) {
-          throw StateError(
-            'Notification permission is required to enable reminders.',
-          );
-        }
+        // Ask for device permission, but never let a denial (or a platform
+        // without local notifications) block saving the preference - that is
+        // what made the switch snap back and look broken.
+        final allowed =
+            await PushNotificationService.instance.enableForReminders();
         if (!mounted) return;
         // Ask the user what time they'd like the Friday reminder.
         final picked = await showTimePicker(
@@ -91,39 +98,51 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _fridayReminderTime ?? const TimeOfDay(hour: 9, minute: 0),
         );
         if (picked == null) {
-          // user cancelled - don't toggle
+          // User cancelled the time picker: restore the previous state.
+          if (mounted) setState(() => _fridayOverride = null);
           return;
         }
-        await LocalReminderService.instance.enableFridayReminder(
-          true,
-          hour: picked.hour,
-          minute: picked.minute,
-        );
+        var localScheduled = true;
+        try {
+          await LocalReminderService.instance.enableFridayReminder(
+            true,
+            hour: picked.hour,
+            minute: picked.minute,
+          );
+        } catch (_) {
+          localScheduled = false;
+        }
         await BackendApi.instance.updatePreferences(fridayReminder: true);
+        saved = true;
+        if (!mounted) return;
+        if (!allowed || !localScheduled) {
+          _showSnack(
+            'Friday reminder saved. Allow notifications for Mizan in device settings so it can be delivered.',
+          );
+        }
       } else {
-        await LocalReminderService.instance.enableFridayReminder(
-          false,
-          hour: 0,
-          minute: 0,
-        );
+        try {
+          await LocalReminderService.instance.enableFridayReminder(
+            false,
+            hour: 0,
+            minute: 0,
+          );
+        } catch (_) {
+          // Cancelling a local schedule that was never created is harmless.
+        }
         await BackendApi.instance.updatePreferences(fridayReminder: false);
+        saved = true;
       }
       if (!mounted) return;
-      // refresh profile + local cached time
-      setState(() {
-        _profileFuture = BackendApi.instance.getUserProfile();
-      });
+      // Refresh the cached reminder time used to seed the time picker.
       await _loadStoredPosition();
     } catch (error) {
+      if (!saved && mounted) setState(() => _fridayOverride = null);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              backendErrorMessage(
-                error,
-                fallback: 'Unable to update your notification settings.',
-              ),
-            ),
+        _showSnack(
+          backendErrorMessage(
+            error,
+            fallback: 'Unable to update your notification settings.',
           ),
         );
       }
@@ -145,24 +164,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _savingReminder = true;
     });
     try {
-      if (value &&
-          !await PushNotificationService.instance.enableForReminders()) {
-        throw StateError(
-          'Notification permission is required to enable notifications.',
-        );
+      var permissionWarning = false;
+      if (value) {
+        permissionWarning =
+            !await PushNotificationService.instance.enableForReminders();
       }
       await BackendApi.instance.updatePreferences(generalNotifications: value);
+      if (!mounted) return;
+      if (permissionWarning) {
+        _showSnack(
+          'Preference saved. Allow notifications for Mizan in device settings to receive updates.',
+        );
+      }
     } catch (error) {
-      if (mounted) setState(() => _generalOverride = null);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              backendErrorMessage(
-                error,
-                fallback: 'Unable to update your notification settings.',
-              ),
-            ),
+        setState(() => _generalOverride = null);
+        _showSnack(
+          backendErrorMessage(
+            error,
+            fallback: 'Unable to update your notification settings.',
           ),
         );
       }
@@ -191,9 +211,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: MizanSpacing.screen,
-          children: [
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final horizontal = constraints.maxWidth < 380 ? 14.0 : 20.0;
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 32),
+                  children: [
             Row(
               children: [
                 Expanded(
@@ -432,7 +460,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 },
               ),
             ),
-          ],
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -548,11 +580,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void _showLocationDialog() {
     showModalBottomSheet(
       context: context,
+      backgroundColor: context.colors.surfaceElevated,
+      showDragHandle: true,
       builder: (ctx) {
         final tokens = ctx.colors;
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -722,25 +756,25 @@ class _SettingsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          padding: const EdgeInsets.only(left: 6, bottom: 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 title.toUpperCase(),
                 style: TextStyle(
-                  fontSize: 11,
-                  letterSpacing: 1.2,
+                  fontSize: 11.5,
+                  letterSpacing: 1.3,
                   fontWeight: FontWeight.w800,
                   color: tokens.primary,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               Text(
                 subtitle,
                 style: TextStyle(
                   fontSize: 12,
-                  height: 1.3,
+                  height: 1.35,
                   fontWeight: FontWeight.w600,
                   color: tokens.textSecondary,
                 ),
@@ -754,11 +788,11 @@ class _SettingsSection extends StatelessWidget {
         // and tripped Flutter's "ListTile background color or ink splashes may
         // be invisible" assertion.
         Material(
-          color: tokens.surfaceContainer,
+          color: tokens.surfaceElevated,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(MizanRadii.card),
-            side: BorderSide(color: tokens.borderSubtle),
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: tokens.border),
           ),
           child: child,
         ),
@@ -838,26 +872,26 @@ class _SettingsCard extends StatelessWidget {
         onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(MizanRadii.card),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color:
                       enabled
                           ? accent.withValues(alpha: 0.14)
                           : tokens.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
                   icon,
                   color: enabled ? accent : tokens.iconDisabled,
-                  size: 20,
+                  size: 21,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 13),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -867,7 +901,7 @@ class _SettingsCard extends StatelessWidget {
                       style: TextStyle(
                         color:
                             enabled ? tokens.textPrimary : tokens.textDisabled,
-                        fontSize: 15,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -878,17 +912,25 @@ class _SettingsCard extends StatelessWidget {
                         color:
                             enabled ? tokens.textSecondary : tokens.textMuted,
                         fontSize: 12.5,
-                        height: 1.35,
+                        height: 1.4,
                       ),
                     ),
                   ],
                 ),
               ),
               if (enabled)
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: tokens.iconSecondary,
-                  size: 18,
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    color: tokens.iconSecondary,
+                    size: 18,
+                  ),
                 ),
             ],
           ),

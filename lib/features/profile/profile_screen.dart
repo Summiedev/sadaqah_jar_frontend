@@ -25,6 +25,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<UserProfile>? _profileFuture;
   String? _profileError;
 
+  /// Master notification switch, stored as `all_enabled` on the
+  /// notification-preferences document. Kept separately from the profile so a
+  /// tap can update optimistically and stay in sync with Settings.
+  bool? _masterNotifications;
+  bool? _masterOverride;
+
   Color _appBarColor(BuildContext context) =>
       _scrolled ? context.colors.surfaceElevated : context.colors.background;
   double get _appBarElevation => _scrolled ? 2 : 0;
@@ -33,6 +39,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   void initState() {
     super.initState();
     _loadProfile();
+    _loadNotificationPrefs();
+  }
+
+  Future<void> _loadNotificationPrefs() async {
+    try {
+      final prefs = await BackendApi.instance.getNotificationPreferences();
+      if (!mounted) return;
+      setState(() {
+        _masterNotifications = prefs['all_enabled'] as bool? ?? true;
+      });
+    } catch (_) {
+      // Fall back to the profile flag / last known value; the switch still
+      // works when tapped because saves surface their own errors.
+    }
   }
 
   void _loadProfile() {
@@ -93,7 +113,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ],
             ),
             SliverToBoxAdapter(
-              child: Padding(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -263,52 +286,46 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 child: _Group(
                                   title: 'Notifications',
                                   subtitle: 'Gentle nudges and preferences',
-                                  // Material (not a coloured Container) so the
-                                  // SwitchListTile can paint ink and its
-                                  // selection highlight on a real surface.
-                                  child: Material(
-                                    color: tokens.surfaceElevated,
-                                    clipBehavior: Clip.antiAlias,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(18),
-                                      side: BorderSide(
-                                        color: tokens.borderSubtle,
+                                  // _Group is the Material surface, so the
+                                  // SwitchListTile paints its ink and selection
+                                  // highlight there and the card keeps its corners.
+                                  child: SwitchListTile.adaptive(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 4,
+                                    ),
+                                    title: Text(
+                                      'Daily rhythm reminders',
+                                      style: TextStyle(
+                                        color: tokens.textPrimary,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                    child: SwitchListTile.adaptive(
-                                      contentPadding: EdgeInsets.zero,
-                                      title: Text(
-                                        'Daily rhythm reminders',
-                                        style: TextStyle(
-                                          color: tokens.textPrimary,
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                    subtitle: Text(
+                                      loading
+                                          ? 'Loading your preference...'
+                                          : 'Prayer-aware reminders for adhkar, Quran, sadaqah, and Fridays.',
+                                      style: TextStyle(
+                                        color: tokens.textSecondary,
+                                        fontSize: 12.5,
+                                        height: 1.4,
                                       ),
-                                      subtitle: Text(
-                                        loading
-                                            ? 'Loading your preference...'
-                                            : 'Prayer-aware reminders for adhkar, Quran, sadaqah, and Fridays.',
-                                        style: TextStyle(
-                                          color: tokens.textSecondary,
-                                          fontSize: 12.5,
-                                          height: 1.4,
-                                        ),
-                                      ),
-                                      value: profile?.fridayReminder ?? false,
-                                      onChanged:
-                                          _remindersBusy
-                                              ? null
-                                              : (value) {
-                                                unawaited(
-                                                  _toggleFridayReminder(
-                                                    profile,
-                                                    value,
-                                                  ),
-                                                );
-                                              },
-                                      activeThumbColor: tokens.primary,
                                     ),
+                                    value:
+                                        _masterOverride ??
+                                        _masterNotifications ??
+                                        profile?.generalNotifications ??
+                                        false,
+                                    onChanged:
+                                        _remindersBusy
+                                            ? null
+                                            : (value) {
+                                              unawaited(
+                                                _toggleNotifications(value),
+                                              );
+                                            },
+                                    activeThumbColor: tokens.primary,
                                   ),
                                 ),
                               ),
@@ -330,6 +347,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           onTap: () async {
                             await context.push('/settings');
                             _loadProfile();
+                            await _loadNotificationPrefs();
                           },
                         ),
                       ),
@@ -361,39 +379,64 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
             ),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Future<void> _toggleFridayReminder(UserProfile? profile, bool value) async {
-    if (profile == null) return;
-    if (mounted) setState(() => _remindersBusy = true);
+  Future<void> _toggleNotifications(bool value) async {
+    setState(() {
+      _masterOverride = value;
+      _remindersBusy = true;
+    });
     try {
-      if (value &&
-          !await PushNotificationService.instance.enableForReminders()) {
-        throw StateError(
-          'Notification permission is required to enable reminders.',
-        );
+      var permissionWarning = false;
+      if (value) {
+        // Best-effort permission request; a denial must not stop the
+        // preference from saving (it can be granted later in device settings).
+        permissionWarning =
+            !await PushNotificationService.instance.enableForReminders();
       }
-      await BackendApi.instance.updatePreferences(fridayReminder: value);
       await BackendApi.instance.updateNotificationPreferences(
         allEnabled: value,
       );
+      // Keep the legacy profile flag aligned with Settings > General
+      // notifications. Failure here must not undo the master toggle.
+      try {
+        await BackendApi.instance.updatePreferences(generalNotifications: value);
+      } catch (_) {}
       if (!mounted) return;
-      setState(() => _remindersBusy = false);
-    } catch (error) {
-      if (mounted) {
-        setState(() => _remindersBusy = false);
+      setState(() {
+        _masterNotifications = value;
+        _masterOverride = null;
+      });
+      if (permissionWarning) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.only(bottom: 80, left: 16, right: 16),
-            content: Text(error.toString()),
+            content: const Text(
+              'Preference saved. Allow notifications for Mizan in device settings to receive reminders.',
+            ),
           ),
         );
       }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _masterOverride = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            backendErrorMessage(
+              error,
+              fallback: 'Unable to update your notification settings.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _remindersBusy = false);
     }
   }
 }
@@ -611,11 +654,12 @@ class _Group extends StatelessWidget {
             ),
           ),
         ),
-        Container(
-          decoration: BoxDecoration(
-            color: tokens.surfaceElevated,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: tokens.borderSubtle),
+        Material(
+          color: tokens.surfaceElevated,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: tokens.borderSubtle),
           ),
           child: child ?? Column(children: children ?? const <Widget>[]),
         ),
@@ -733,16 +777,25 @@ class _AdminPortalTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.colors;
     return FutureBuilder<bool>(
       future: BackendApi.instance.isCurrentUserAdmin(),
       builder: (context, snapshot) {
         final isAdmin = snapshot.data == true;
         if (!isAdmin) return const SizedBox.shrink();
-        return _SettingsCard(
-          icon: Icons.shield_outlined,
-          title: 'Admin Portal',
-          subtitle: 'Manage books, charities, evidence, and analytics',
-          onTap: () => context.push('/admin'),
+        return Material(
+          color: tokens.surfaceElevated,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: tokens.border),
+          ),
+          child: _SettingsCard(
+            icon: Icons.shield_outlined,
+            title: 'Admin Portal',
+            subtitle: 'Manage books, charities, evidence, and analytics',
+            onTap: () => context.push('/admin'),
+          ),
         );
       },
     );
@@ -767,24 +820,24 @@ class _SettingsCard extends StatelessWidget {
     final tokens = context.colors;
     final accent = tokens.primary;
     return Material(
-      color: tokens.surfaceElevated,
+      color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(icon, color: accent, size: 20),
+                child: Icon(icon, color: accent, size: 21),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 13),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
