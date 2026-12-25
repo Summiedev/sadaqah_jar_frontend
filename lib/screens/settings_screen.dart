@@ -37,6 +37,12 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<UserProfile>? _profileFuture;
   bool _savingReminder = false;
+  // Optimistic values so a switch moves the instant it is tapped. Rebuilding
+  // _profileFuture used to put the FutureBuilder back into `waiting`, where
+  // `profile == null` disabled the row and snapped the switch back to off -
+  // which read as "the toggle does nothing".
+  bool? _generalOverride;
+  bool? _fridayOverride;
 
   @override
   void initState() {
@@ -66,7 +72,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _toggleFridayReminder(UserProfile profile, bool value) async {
-    setState(() => _savingReminder = true);
+    setState(() {
+      _fridayOverride = value;
+      _savingReminder = true;
+    });
     try {
       if (value) {
         if (!await PushNotificationService.instance.enableForReminders()) {
@@ -129,7 +138,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     UserProfile profile,
     bool value,
   ) async {
-    setState(() => _savingReminder = true);
+    // Move the switch first, then persist. Never rebuild the profile future
+    // here: that would blank the row mid-request.
+    setState(() {
+      _generalOverride = value;
+      _savingReminder = true;
+    });
     try {
       if (value &&
           !await PushNotificationService.instance.enableForReminders()) {
@@ -138,12 +152,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         );
       }
       await BackendApi.instance.updatePreferences(generalNotifications: value);
-      if (!mounted) return;
-      final refreshedProfile = BackendApi.instance.getUserProfile();
-      setState(() {
-        _profileFuture = refreshedProfile;
-      });
     } catch (error) {
+      if (mounted) setState(() => _generalOverride = null);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -250,9 +260,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     future: _profileFuture,
                     builder: (context, snapshot) {
                       final profile = snapshot.data;
-                      final fridayEnabled = profile?.fridayReminder ?? false;
+                      final fridayEnabled =
+                          _fridayOverride ?? profile?.fridayReminder ?? false;
                       final generalEnabled =
-                          profile?.generalNotifications ?? false;
+                          _generalOverride ??
+                          profile?.generalNotifications ??
+                          false;
                       return Column(
                         children: [
                           _SettingsSwitchRow(
@@ -303,6 +316,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 14),
+            
             _SettingsSection(
               title: 'Widgets',
               subtitle: 'Preview your Mizan home-screen widgets',
@@ -327,7 +341,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 14),
             _SettingsSection(
-              title: 'Privacy',
+              title: 'Privacy & security',
               subtitle: 'Security and access',
               child: _SettingsCard(
                 icon: Icons.lock_outline,

@@ -64,8 +64,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final acts = ref.watch(actStoreProvider);
     final colors = context.colors;
     return Scaffold(
-      body: SalahMomentWash(
-        child: DecoratedBox(
+      body: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -143,7 +142,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ],
             ),
           ),
-        ),
         ),
       ),
     );

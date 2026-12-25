@@ -20,6 +20,7 @@ import '../family/family_screen.dart';
 import '../profile/profile_screen.dart';
 import '../qibla/qibla_screen.dart';
 import '../../screens/settings_screen.dart';
+import '../../widgets/salah_moment_wash.dart';
 
 /// Page indices are stable so the PageView controller never has to be recreated
 /// when the visible tab set changes with the mode.
@@ -257,8 +258,9 @@ class _AppShellState extends ConsumerState<AppShell>
     final isScrolled = ref.watch(isScrolledProvider);
 
     final tokens = context.colors;
-    return Scaffold(
-      body: PageView(
+    return SalahMomentWash(
+      child: Scaffold(
+        body: PageView(
         controller: _pageController,
         physics: const NeverScrollableScrollPhysics(),
         onPageChanged: (i) => setState(() => _index = i),
@@ -282,6 +284,7 @@ class _AppShellState extends ConsumerState<AppShell>
           onTap: _goTo,
           onAdd: () => AddActScreen.show(context),
         ),
+      ),
       ),
     );
   }

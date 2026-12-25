@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/prayer_completion_store.dart';
 
 import '../core/theme/app_theme.dart' show MizanColors;
 import '../core/theme/theme_extensions.dart';
@@ -10,16 +12,10 @@ import '../core/theme/theme_extensions.dart';
 /// dawn, morning, noon, afternoon, sunset, evening, night — and fills each
 /// point as that moment is prayed. It is deliberately not a score: an empty
 /// glyph is simply a moment that has not arrived or passed quietly.
-class DayArcStrip extends StatefulWidget {
+class DayArcStrip extends ConsumerWidget {
   const DayArcStrip({super.key, this.compact = true});
 
   final bool compact;
-
-  @override
-  State<DayArcStrip> createState() => _DayArcStripState();
-}
-
-class _DayArcStripState extends State<DayArcStrip> {
   static const _moments = <_Moment>[
     _Moment('Fajr', Icons.nightlight_round, 'Dawn'),
     _Moment('Duha', Icons.wb_twilight, 'Morning'),
@@ -30,28 +26,13 @@ class _DayArcStripState extends State<DayArcStrip> {
     _Moment('Tahajjud', Icons.dark_mode_outlined, 'Night'),
   ];
 
-  Set<String> _done = {};
-
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final now = DateTime.now();
-    final prefs = await SharedPreferences.getInstance();
-    final key = 'prayer_completion_${now.year}-${now.month}-${now.day}';
-    final saved = prefs.getStringList(key) ?? const <String>[];
-    if (!mounted) return;
-    setState(() => _done = saved.map((e) => e.toLowerCase()).toSet());
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    // Live: ticking a prayer in the tracker repaints this strip immediately.
+    final done = ref.watch(prayerCompletionProvider).completed;
     return Semantics(
-      label: 'Daily prayer rhythm, ${_done.length} of ${_moments.length} marked',
+      label: 'Daily prayer rhythm, ${done.length} of ${_moments.length} marked',
       excludeSemantics: true,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -59,8 +40,8 @@ class _DayArcStripState extends State<DayArcStrip> {
           for (final moment in _moments)
             _MomentGlyph(
               moment: moment,
-              done: _done.contains(moment.name.toLowerCase()),
-              compact: widget.compact,
+              done: done.contains(moment.name),
+              compact: compact,
               colors: colors,
             ),
         ],

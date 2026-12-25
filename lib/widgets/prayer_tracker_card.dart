@@ -1,26 +1,25 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/prayer_countdown_service.dart';
 import '../services/backend_api.dart';
 import '../core/haptics.dart';
+import '../core/prayer_completion_store.dart';
 import '../core/theme/design_tokens.dart';
 import '../core/theme/theme_extensions.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
-class PrayerTrackerCard extends StatefulWidget {
+class PrayerTrackerCard extends ConsumerStatefulWidget {
   const PrayerTrackerCard({super.key});
 
   @override
-  State<PrayerTrackerCard> createState() => _PrayerTrackerCardState();
+  ConsumerState<PrayerTrackerCard> createState() => _PrayerTrackerCardState();
 }
 
-class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
-  late DateTime _today;
-  late String _storageKey;
-  Set<String> _completed = {};
+class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
   List<PrayerTime> _times = kPrayerTimesFallback;
 
   static const _prayerOrder = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
@@ -28,9 +27,6 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
   @override
   void initState() {
     super.initState();
-    _today = DateTime.now();
-    _storageKey =
-        'prayer_completion_${_today.year}-${_today.month}-${_today.day}';
     _load();
     _loadTimes();
   }
@@ -44,11 +40,10 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
   }
 
   Future<void> _load() async {
+    final store = ref.read(prayerCompletionProvider);
+    await store.load();
     final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList(_storageKey) ?? <String>[];
-    if (!mounted) return;
-    setState(() => _completed = list.toSet());
-    await _syncWithBackend(prefs, _today);
+    await _syncWithBackend(prefs, store.day);
   }
 
   Future<void> _syncWithBackend(
@@ -70,7 +65,7 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
 
       final remote = await BackendApi.instance.getPrayerCompletions(localDate);
       final local =
-          (prefs.getStringList(_storageKey) ?? <String>[])
+          (prefs.getStringList(prayerStorageKeyFor(localDate)) ?? <String>[])
               .map((name) => name.toLowerCase())
               .toSet();
       final merged = <String>{...remote, ...local};
@@ -81,9 +76,10 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
           completed: true,
         );
       }
-      await prefs.setStringList(_storageKey, merged.map(_displayName).toList());
-      if (!mounted || !_sameDay(localDate, _today)) return;
-      setState(() => _completed = merged.map(_displayName).toSet());
+      if (!mounted) return;
+      await ref
+          .read(prayerCompletionProvider)
+          .replaceAll(merged.map(_displayName));
     } catch (_) {
       // Keep the local checklist usable; pending changes sync on the next visit.
     }
@@ -111,7 +107,7 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
 
   Future<void> _saveCompletion(String name, bool completed) async {
     final prefs = await SharedPreferences.getInstance();
-    final date = DateTime(_today.year, _today.month, _today.day);
+    final date = ref.read(prayerCompletionProvider).day;
     final pendingKey = 'prayer_completion_pending_${_dateKey(date)}';
     final pending = _readPending(prefs.getString(pendingKey));
     pending[name.toLowerCase()] = completed;
@@ -187,18 +183,11 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
       return;
     }
 
-    final changed = Set<String>.from(_completed);
-    if (changed.contains(name)) {
-      changed.remove(name);
-    } else {
-      changed.add(name);
-      MizanHaptics.prayerTick();
-    }
+    final store = ref.read(prayerCompletionProvider);
+    final nowDone = await store.toggle(name);
+    if (nowDone) MizanHaptics.prayerTick();
     if (!mounted) return;
-    setState(() => _completed = changed);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_storageKey, changed.toList());
-    await _saveCompletion(name, changed.contains(name));
+    await _saveCompletion(name, nowDone);
   }
 
   @override
@@ -206,24 +195,9 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
     final colors = context.colors;
     final now = DateTime.now();
     final times = _times;
-    final completedCount = _completed.length;
+    final completed = ref.watch(prayerCompletionProvider).completed;
+    final completedCount = completed.length;
     final totalCount = times.length;
-
-    // Auto-detect day rollover: if the date changed while the widget stayed
-    // alive, reset the storage key and state.
-    if (now.year != _today.year ||
-        now.month != _today.month ||
-        now.day != _today.day) {
-      _today = DateTime(now.year, now.month, now.day);
-      _storageKey =
-          'prayer_completion_${_today.year}-${_today.month}-${_today.day}';
-      _completed = <String>{};
-      // Don't call setState during build; schedule it.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() {});
-        _load();
-      });
-    }
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -294,7 +268,7 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
           Row(
             children:
                 times.map((p) {
-                  final done = _completed.contains(p.name);
+                  final done = completed.contains(p.name);
                   final available = _isAvailable(p.name, p, now);
                   return Expanded(
                     child: Padding(
@@ -355,12 +329,11 @@ class _PrayerTrackerCardState extends State<PrayerTrackerCard> {
   }
 
   Future<void> _undo(String name) async {
-    final changed = Set<String>.from(_completed);
-    changed.remove(name);
+    final store = ref.read(prayerCompletionProvider);
+    if (store.isDone(name)) {
+      await store.toggle(name);
+    }
     if (!mounted) return;
-    setState(() => _completed = changed);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_storageKey, changed.toList());
     await _saveCompletion(name, false);
   }
 }

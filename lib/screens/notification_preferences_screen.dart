@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/theme/theme_extensions.dart';
@@ -18,6 +20,17 @@ class _NotificationPreferencesScreenState
   bool _loading = true;
   bool _saving = false;
   bool _allEnabled = true;
+  Timer? _autoSaveDebounce;
+
+  /// Preference switches save themselves. The screen used to require finding
+  /// and pressing a Save button far below the fold, so a toggle looked like it
+  /// had done nothing.
+  void _autoSave() {
+    _autoSaveDebounce?.cancel();
+    _autoSaveDebounce = Timer(const Duration(milliseconds: 450), () {
+      if (mounted && !_saving) _save();
+    });
+  }
   String _frequency = 'medium';
   Map<String, bool> _categories = {};
   Map<String, String> _categoryLabels = {};
@@ -402,7 +415,10 @@ class _NotificationPreferencesScreenState
               ),
             ),
             value: _quietHoursEnabled,
-            onChanged: (v) => setState(() => _quietHoursEnabled = v),
+            onChanged: (v) {
+              setState(() => _quietHoursEnabled = v);
+              _autoSave();
+            },
             activeThumbColor: colors.primary,
           ),
           if (_quietHoursEnabled) ...[
