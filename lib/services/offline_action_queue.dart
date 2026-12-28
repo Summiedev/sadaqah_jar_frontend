@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
@@ -143,17 +144,29 @@ class OfflineQueueItem {
   }
 }
 
+/// Durable outbox for actions taken while offline.
+///
+/// Mobile keeps the queue in SQLite. The web build has no sqflite factory
+/// (and no reason to ship a wasm database for at most a handful of queued
+/// actions), so it stores the same JSON rows in shared preferences. Both paths
+/// expose the identical API, which keeps the reflection tab and notification
+/// archiving usable on the web app instead of failing to open at all.
 class OfflineActionQueue {
   OfflineActionQueue._();
   static final OfflineActionQueue instance = OfflineActionQueue._();
 
   static const maxRetries = 5;
+  static const _webKey = 'offline_queue_items_v1';
 
   Database? _db;
   bool _initialized = false;
 
   Future<void> initialize() async {
     if (_initialized) return;
+    if (kIsWeb) {
+      _initialized = true;
+      return;
+    }
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'offline_queue.db');
     _db = await openDatabase(
@@ -196,69 +209,18 @@ class OfflineActionQueue {
     _initialized = true;
   }
 
-  Future<void> enqueue(OfflineQueueItem item) async {
+  Future<List<OfflineQueueItem>> _loadItems() async {
     await _ensureInitialized();
-    // A retry or a rapid double tap must not create a second logical action.
-    await _db!.insert(
-      'offline_queue',
-      item.toJson(),
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
-    offlineQueueRevision.value++;
-  }
-
-  Future<List<OfflineQueueItem>> getPending() async {
-    return _readItems(
-      where: 'status = ? OR (status = ? AND retry_count < ?)',
-      whereArgs: [
-        QueueStatus.pending.name,
-        QueueStatus.failed.name,
-        maxRetries,
-      ],
-    );
-  }
-
-  /// Returns unfinished actions, including a currently syncing action. This
-  /// is used to restore optimistic local UI after a process restart.
-  Future<List<OfflineQueueItem>> getUnfinished({ActionType? actionType}) async {
-    return _readItems(
-      where:
-          actionType == null
-              ? 'status IN (?, ?, ?)'
-              : 'action_type = ? AND status IN (?, ?, ?)',
-      whereArgs:
-          actionType == null
-              ? [
-                QueueStatus.pending.name,
-                QueueStatus.syncing.name,
-                QueueStatus.failed.name,
-              ]
-              : [
-                actionType.value,
-                QueueStatus.pending.name,
-                QueueStatus.syncing.name,
-                QueueStatus.failed.name,
-              ],
-    );
-  }
-
-  Future<List<OfflineQueueItem>> _readItems({
-    required String where,
-    required List<Object?> whereArgs,
-  }) async {
-    await _ensureInitialized();
-    final rows = await _db!.query(
-      'offline_queue',
-      where: where,
-      whereArgs: whereArgs,
-      orderBy: 'created_at ASC',
-    );
+    final rows =
+        kIsWeb
+            ? await _webRows()
+            : await _db!.query('offline_queue', orderBy: 'created_at ASC');
     final items = <OfflineQueueItem>[];
     final corruptIds = <String>[];
     for (final row in rows) {
-      final item = OfflineQueueItem.tryFromJson(row);
+      final item = OfflineQueueItem.tryFromJson(Map<String, dynamic>.from(row));
       if (item == null) {
-        // Phase 38: quarantine corrupt rows so one bad row can't poison the queue.
+        // Quarantine corrupt rows so one bad row can't poison the queue.
         final id = row['id']?.toString();
         if (id != null && id.isNotEmpty) corruptIds.add(id);
         continue;
@@ -266,13 +228,85 @@ class OfflineActionQueue {
       items.add(item);
     }
     if (corruptIds.isNotEmpty) {
-      for (final id in corruptIds) {
-        try {
-          await _db!.delete('offline_queue', where: 'id = ?', whereArgs: [id]);
-        } catch (_) {}
-      }
+      items.removeWhere((item) => corruptIds.contains(item.id));
+      await _persist(items);
     }
+    items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
     return items;
+  }
+
+  Future<List<Map<String, dynamic>>> _webRows() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_webKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _persist(List<OfflineQueueItem> items) async {
+    if (kIsWeb) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _webKey,
+        jsonEncode(items.map((item) => item.toJson()).toList()),
+      );
+      return;
+    }
+    final db = _db!;
+    await db.transaction((txn) async {
+      await txn.delete('offline_queue');
+      for (final item in items) {
+        await txn.insert(
+          'offline_queue',
+          item.toJson(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  Future<void> enqueue(OfflineQueueItem item) async {
+    final items = await _loadItems();
+    // A retry or a rapid double tap must not create a second logical action.
+    if (items.any((existing) => existing.id == item.id)) return;
+    items.add(item);
+    await _persist(items);
+    offlineQueueRevision.value++;
+  }
+
+  Future<List<OfflineQueueItem>> getPending() async {
+    final items = await _loadItems();
+    return items
+        .where(
+          (item) =>
+              item.status == QueueStatus.pending ||
+              (item.status == QueueStatus.failed &&
+                  item.retryCount < maxRetries),
+        )
+        .toList();
+  }
+
+  /// Returns unfinished actions, including a currently syncing action. This
+  /// is used to restore optimistic local UI after a process restart.
+  Future<List<OfflineQueueItem>> getUnfinished({ActionType? actionType}) async {
+    final items = await _loadItems();
+    return items
+        .where(
+          (item) =>
+              (actionType == null || item.actionType == actionType) &&
+              (item.status == QueueStatus.pending ||
+                  item.status == QueueStatus.syncing ||
+                  item.status == QueueStatus.failed),
+        )
+        .toList();
   }
 
   Future<void> updateStatus(
@@ -280,83 +314,56 @@ class OfflineActionQueue {
     QueueStatus status, {
     String? error,
   }) async {
-    await _ensureInitialized();
-    // H4 fix: read retry_count, increment in Dart, write the integer.
-    // Using 'retry_count + 1' as a bound value is a bug - sqflite treats it as
-    // a literal, never incrementing the counter and breaking the max-retry cap.
-    int newRetry = 0;
-    if (status == QueueStatus.failed) {
-      final rows = await _db!.query(
-        'offline_queue',
-        columns: ['retry_count'],
-        where: 'id = ?',
-        whereArgs: [id],
-        limit: 1,
-      );
-      if (rows.isNotEmpty) {
-        final raw = rows.first['retry_count'];
-        final parsed =
-            raw is num ? raw.toInt() : int.tryParse(raw?.toString() ?? '') ?? 0;
-        newRetry = parsed + 1;
-        if (newRetry < 0) newRetry = 1;
-      } else {
-        newRetry = 1;
-      }
-    } else {
-      final rows = await _db!.query(
-        'offline_queue',
-        columns: ['retry_count'],
-        where: 'id = ?',
-        whereArgs: [id],
-        limit: 1,
-      );
-      if (rows.isNotEmpty) {
-        final raw = rows.first['retry_count'];
-        newRetry =
-            raw is num
-                ? raw.toInt()
-                : int.tryParse(raw?.toString() ?? '0') ?? 0;
-      }
-    }
-    await _db!.update(
-      'offline_queue',
-      {'status': status.name, 'retry_count': newRetry, 'last_error': error},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final items = await _loadItems();
+    final index = items.indexWhere((item) => item.id == id);
+    if (index == -1) return;
+    final item = items[index];
+    // Increment on failure in Dart rather than with a SQL expression, which
+    // sqflite treats as a literal and never increments.
+    final retryCount =
+        status == QueueStatus.failed
+            ? (item.retryCount + 1 < 1 ? 1 : item.retryCount + 1)
+            : item.retryCount;
+    item
+      ..status = status
+      ..retryCount = retryCount
+      ..lastError = error;
+    await _persist(items);
     offlineQueueRevision.value++;
   }
 
   Future<void> remove(String id) async {
-    await _ensureInitialized();
-    await _db!.delete('offline_queue', where: 'id = ?', whereArgs: [id]);
+    final items = await _loadItems();
+    final before = items.length;
+    items.removeWhere((item) => item.id == id);
+    if (items.length == before) return;
+    await _persist(items);
     offlineQueueRevision.value++;
   }
 
   Future<int> getPendingCount() async {
-    await _ensureInitialized();
-    final result = await _db!.rawQuery(
-      "SELECT COUNT(*) as count FROM offline_queue "
-      "WHERE status = ? OR (status = ? AND retry_count < ?)",
-      [QueueStatus.pending.name, QueueStatus.failed.name, maxRetries],
-    );
-    return (result.first['count'] as int?) ?? 0;
+    final pending = await getPending();
+    return pending.length;
   }
 
   Future<void> clearSynced() async {
-    await _ensureInitialized();
-    await _db!.delete(
-      'offline_queue',
-      where: 'status = ?',
-      whereArgs: [QueueStatus.synced.name],
-    );
+    final items = await _loadItems();
+    final before = items.length;
+    items.removeWhere((item) => item.status == QueueStatus.synced);
+    if (items.length == before) return;
+    await _persist(items);
   }
 
   /// Removes every queued item — used on logout so a signed-out user's pending
   /// actions can never be replayed into a different account.
   Future<void> clearForLogout() async {
     await _ensureInitialized();
-    await _db!.delete('offline_queue');
+    if (kIsWeb) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_webKey);
+    } else {
+      await _db!.delete('offline_queue');
+    }
     offlineQueueRevision.value++;
   }
 

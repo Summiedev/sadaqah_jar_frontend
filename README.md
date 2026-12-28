@@ -2,6 +2,34 @@
 
 Flutter mobile application for Mizan — a sadaqah and habit-tracking app with personal and family-focused modes. Built with Flutter and Riverpod, it connects to the Mizan FastAPI backend for all persistence and real-time features.
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="260" alt="Mizan home: today's five prayers and the sadaqah jar" />
+  <img src="docs/screenshots/quran-reader.png" width="260" alt="Mizan Qur'an reader showing the first Mushaf page" />
+  <img src="docs/screenshots/journal.png" width="260" alt="Mizan journal with today's writing prompt and gentle stats" />
+</p>
+
+## Screenshots
+
+Captured from the Flutter web build at a 390 × 844 phone viewport.
+
+| | | |
+|:--:|:--:|:--:|
+| <img src="docs/screenshots/onboarding-welcome.png" width="230" alt="Onboarding welcome" /> | <img src="docs/screenshots/onboarding-rhythm.png" width="230" alt="Onboarding daily rhythm" /> | <img src="docs/screenshots/onboarding-space.png" width="230" alt="Choosing a personal or family space" /> |
+| *Make room for what matters* | *Keep the rhythm gentle* | *Begin where you are* |
+| <img src="docs/screenshots/signin.png" width="230" alt="Sign in screen" /> | <img src="docs/screenshots/home.png" width="230" alt="Home sanctuary" /> | <img src="docs/screenshots/add-act.png" width="230" alt="Adding a sadaqah act" /> |
+| *Create an account or sign in* | *Today's five prayers and the jar* | *Add today's sadaqah* |
+| <img src="docs/screenshots/journal.png" width="230" alt="Journal with prompts and stats" /> | <img src="docs/screenshots/journal-compose.png" width="230" alt="Writing a private journal page" /> | <img src="docs/screenshots/profile.png" width="230" alt="Profile and companion mode" /> |
+| *Journal prompts, rhythm and pages* | *A page of warm paper to write on* | *Companion mode and reminders* |
+| <img src="docs/screenshots/quran.png" width="230" alt="Qur'an tab with surah, juz, hizb and page sections" /> | <img src="docs/screenshots/quran-reader.png" width="230" alt="Qur'an reader, Mushaf page 1" /> | <img src="docs/screenshots/notifications.png" width="230" alt="Notification preferences" /> |
+| *Every surah, juz, hizb and page* | *Mushaf pages with Uthmani text* | *Quiet-hours aware reminders* |
+
+## Highlights
+
+- **Sanctuary** — the five obligatory prayers tick only when a salah act is recorded, alongside the sadaqah jar, streak rhythm and a single "next" moment for the day.
+- **Journey** — adhkar, a complete bundled Qur'an (114 surahs, 30 juz, 60 hizb, 604 pages) that works without a network, plus background page downloads with per-surah resume, a homely multi-format book reader and a research-backed journal.
+- **Family** — shared jars, goals, prayer requests, reflections and invitations with real-time updates.
+- **Calm by default** — warm paper and bronze palette, bundled Lora/Amiri fonts, clamped text scaling, quiet-hours aware reminders and offline-first actions.
+
 ## Tech Stack
 
 - **Language:** Dart
@@ -272,7 +300,7 @@ The project uses `flutter_lints` (configured via `analysis_options.yaml`).
 flutter test
 
 # Run a specific test file
-flutter test test/widget_test.dart
+flutter test test/services/regression_test.dart
 
 # Run with coverage
 flutter test --coverage
@@ -295,10 +323,10 @@ For push notifications to work in production:
 
 ## Known Limitations
 
-- **Book reading progress** is UI-only — the backend seeds book catalog data but has no per-user reading progress table. The "Continue reading" feature does not persist across sessions.
 - **Backend URL is compile-time** — changing the backend host requires rebuilding the app (`flutter run`), not just restarting it.
 - **Family act counting** relies on the backend's `POST /family/{id}/add-act` endpoint to increment the shared goal's `acts_done`. The personal jar (`/sadaqah/jar/add-star`) operates independently.
 - **Pull-to-refresh** is implemented via `refresh_helper.dart` but the refresh behavior depends on the backend returning updated data.
+- **Push reminders** need a registered FCM token and a reachable background worker; the in-app notification centre still fills from the API when the worker is unavailable.
 
 ## Contributing
 
