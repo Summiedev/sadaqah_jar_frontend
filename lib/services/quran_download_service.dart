@@ -142,6 +142,7 @@ class QuranDownloadService {
   }
 
   Future<void> cancel() async {
+    QuranRepository.instance.cancelActiveDownload();
     if (!kIsWeb) {
       await Workmanager().cancelByUniqueName(quranDownloadUniqueName);
     }

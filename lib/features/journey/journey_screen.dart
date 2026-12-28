@@ -20,6 +20,7 @@ import 'quran/quran_screen.dart';
 import 'quran/quran_data.dart';
 import 'reflection_action_suggestion.dart';
 import '../../widgets/mizan_async_state.dart';
+import '../../widgets/mizan_network_image.dart';
 import '../../widgets/journal_paper.dart';
 import '../../core/formatting.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
@@ -106,6 +107,104 @@ String? _historyDayKey(DateTime? value) {
   return '${local.year.toString().padLeft(4, '0')}-'
       '${local.month.toString().padLeft(2, '0')}-'
       '${local.day.toString().padLeft(2, '0')}';
+}
+
+/// Writing invitations grounded in approaches that tend to help people reflect
+/// without pressure: expressive writing, gratitude recall, self-compassion,
+/// implementation intentions and a brief evening review (muhasabah).
+class _JournalPrompt {
+  const _JournalPrompt({
+    required this.label,
+    required this.question,
+    required this.hint,
+    required this.kicker,
+    required this.why,
+  });
+
+  final String label;
+  final String question;
+  final String hint;
+  final String kicker;
+  final String why;
+}
+
+const _journalPrompts = <_JournalPrompt>[
+  _JournalPrompt(
+    label: 'What stayed with me?',
+    question: 'What stayed with me today?',
+    hint: 'Write about the thought, verse, or moment that stayed with you...',
+    kicker: 'Reflect',
+    why: 'Expressive writing: name one moment and what it meant to you.',
+  ),
+  _JournalPrompt(
+    label: 'Three good things',
+    question: 'What are three small good things from today?',
+    hint:
+        'Name three things you received, noticed, or want to thank Allah for — however small...',
+    kicker: 'Gratitude',
+    why: 'Gratitude recall: specific, ordinary gifts are easier to remember.',
+  ),
+  _JournalPrompt(
+    label: 'What needs care?',
+    question: 'What needs care right now?',
+    hint:
+        'Give this feeling or intention a little room on the page, without judging it...',
+    kicker: 'Self-compassion',
+    why:
+        'Self-compassion: notice the hard thing, then speak to yourself kindly.',
+  ),
+  _JournalPrompt(
+    label: 'A quiet intention',
+    question: 'What is one quiet intention for tomorrow?',
+    hint:
+        'Write one small intention to carry forward — when and where you will begin...',
+    kicker: 'Intention',
+    why:
+        'Implementation intentions: “When X happens, I will Y” aids follow-through.',
+  ),
+  _JournalPrompt(
+    label: 'Where did I see mercy?',
+    question: 'Where did I notice mercy today?',
+    hint:
+        'Trace one moment of ease, kindness, or provision you almost missed...',
+    kicker: 'Muhasabah',
+    why: 'Evening review: close the day by naming what was given.',
+  ),
+];
+
+int _promptOfTheDay() {
+  final now = DateTime.now();
+  return (now.month * 31 + now.day) % _journalPrompts.length;
+}
+
+int _reflectionWordCount(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return 0;
+  return trimmed.split(RegExp(r'\s+')).length;
+}
+
+/// Counts consecutive days with an entry, ending today (or yesterday if today
+/// is still blank) so the rhythm stat never scolds someone mid-day.
+int _writingStreak(List<JourneyReflection> items) {
+  final days = <DateTime>{};
+  for (final item in items) {
+    final date = DateTime.tryParse(item.createdAt)?.toLocal();
+    if (date == null) continue;
+    days.add(DateTime(date.year, date.month, date.day));
+  }
+  if (days.isEmpty) return 0;
+  final now = DateTime.now();
+  var cursor = DateTime(now.year, now.month, now.day);
+  if (!days.contains(cursor)) {
+    cursor = cursor.subtract(const Duration(days: 1));
+    if (!days.contains(cursor)) return 0;
+  }
+  var streak = 0;
+  while (days.contains(cursor)) {
+    streak++;
+    cursor = cursor.subtract(const Duration(days: 1));
+  }
+  return streak;
 }
 
 class _JourneyScreenState extends State<JourneyScreen>
@@ -381,8 +480,11 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
     }
   }
 
-  Future<void> _composeAndInsert(BuildContext context) async {
-    final reflection = await _composeReflection(context);
+  Future<void> _composeAndInsert(
+    BuildContext context, {
+    _JournalPrompt? prompt,
+  }) async {
+    final reflection = await _composeReflection(context, prompt: prompt);
     if (!mounted || reflection == null) return;
     setState(() {
       _items = [
@@ -510,24 +612,16 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
         icon: Icons.menu_book_outlined,
       );
     }
-    if (_items.isEmpty) {
-      return Stack(
-        children: [
-          const MizanEmptyState(
-            icon: Icons.auto_stories_outlined,
-            title: 'A quiet place for your notes',
-            message:
-                'Write what you noticed, learned, or want to carry with you.',
-            prompt: 'One honest line is enough to begin.',
-          ),
-          Positioned(
-            right: 20,
-            bottom: 24,
-            child: _ComposeButton(onTap: () => _composeAndInsert(context)),
-          ),
-        ],
-      );
-    }
+    final todayPrompt = _journalPrompts[_promptOfTheDay()];
+    final streak = _writingStreak(_items);
+    final now = DateTime.now();
+    final thisMonth =
+        _items.where((item) {
+          final date = DateTime.tryParse(item.createdAt)?.toLocal();
+          return date != null &&
+              date.year == now.year &&
+              date.month == now.month;
+        }).length;
     final grouped = <String, List<JourneyReflection>>{};
     for (final item in _items) {
       final label = _labelFor(DateTime.tryParse(item.createdAt));
@@ -540,7 +634,7 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
           onRefresh: () => _load(showSpinner: false),
           color: colors.primary,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 112),
             children: [
               if (_selectionMode)
                 _ReflectionSelectionToolbar(
@@ -549,21 +643,24 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
                   onCancel: () => setState(_selectedIds.clear),
                   onDelete: _deleteSelected,
                 ),
+              _JournalHero(
+                prompt: todayPrompt,
+                onOpen: () => _composeAndInsert(context, prompt: todayPrompt),
+              ),
+              const SizedBox(height: 14),
+              _JournalStats(
+                notes: _items.length,
+                streak: streak,
+                thisMonth: thisMonth,
+              ),
+              const SizedBox(height: 22),
               Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      '${_items.length} note${_items.length == 1 ? '' : 's'}',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+                  const Expanded(child: _SectionLabel('Prompts to begin')),
                   IconButton(
                     onPressed: () => _load(showSpinner: false),
                     tooltip: 'Refresh notes',
+                    visualDensity: VisualDensity.compact,
                     icon: Icon(
                       Icons.refresh_rounded,
                       color: colors.iconSecondary,
@@ -571,15 +668,39 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
                   ),
                 ],
               ),
-              for (final day in order)
-                _ReflectionSection(
-                  day,
-                  grouped[day]!,
-                  selectedIds: _selectedIds,
-                  selectionMode: _selectionMode,
-                  onTap: _openReflection,
-                  onLongPress: _toggleSelection,
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 150,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(right: 6),
+                  itemCount: _journalPrompts.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (context, index) {
+                    final prompt = _journalPrompts[index];
+                    return _JournalPromptCard(
+                      prompt: prompt,
+                      onTap: () => _composeAndInsert(context, prompt: prompt),
+                    );
+                  },
                 ),
+              ),
+              const SizedBox(height: 22),
+              if (_items.isEmpty)
+                _JournalEmptyNote(onStart: () => _composeAndInsert(context))
+              else ...[
+                const _SectionLabel('Your pages'),
+                const SizedBox(height: 6),
+                for (final day in order)
+                  _ReflectionSection(
+                    day,
+                    grouped[day]!,
+                    selectedIds: _selectedIds,
+                    selectionMode: _selectionMode,
+                    onTap: _openReflection,
+                    onLongPress: _toggleSelection,
+                  ),
+              ],
             ],
           ),
         ),
@@ -596,6 +717,328 @@ class _ReflectionsTabState extends State<_ReflectionsTab> {
   }
 
   String _labelFor(DateTime? date) => MizanFormat.sectionLabel(date);
+}
+
+class _JournalHero extends StatelessWidget {
+  const _JournalHero({required this.prompt, required this.onOpen});
+
+  final _JournalPrompt prompt;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: colors.borderSubtle),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            colors.primaryContainer,
+            dark ? colors.surfaceElevated : const Color(0xFFFBF1E4),
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_stories_rounded, size: 16, color: colors.primary),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'TODAY’S PAGE',
+                  style: TextStyle(
+                    color: colors.primary,
+                    fontSize: 10.5,
+                    letterSpacing: 1.6,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Text(
+                MaterialLocalizations.of(
+                  context,
+                ).formatMediumDate(DateTime.now()),
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            prompt.question,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontFamily: MizanFonts.serif,
+              fontSize: 23,
+              height: 1.24,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            prompt.why,
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 12.5,
+              height: 1.4,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: onOpen,
+            icon: const Icon(Icons.edit_outlined, size: 17),
+            label: const Text('Write this page'),
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: colors.onPrimary,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _JournalStats extends StatelessWidget {
+  const _JournalStats({
+    required this.notes,
+    required this.streak,
+    required this.thisMonth,
+  });
+
+  final int notes;
+  final int streak;
+  final int thisMonth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _StatCard(
+            value: '$notes',
+            label: notes == 1 ? 'page kept' : 'pages kept',
+            icon: Icons.bookmark_border_rounded,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _StatCard(
+            value: '$streak',
+            label: 'day rhythm',
+            icon: Icons.local_fire_department_outlined,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _StatCard(
+            value: '$thisMonth',
+            label: 'this month',
+            icon: Icons.calendar_month_outlined,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    required this.value,
+    required this.label,
+    required this.icon,
+  });
+
+  final String value;
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 10, 11),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: colors.primary),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontFamily: MizanFonts.serif,
+              fontSize: 21,
+              fontWeight: FontWeight.w700,
+              height: 1.05,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _JournalPromptCard extends StatelessWidget {
+  const _JournalPromptCard({required this.prompt, required this.onTap});
+
+  final _JournalPrompt prompt;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return SizedBox(
+      width: 224,
+      child: JournalPaper(
+        showCorner: false,
+        showRules: false,
+        padding: EdgeInsets.zero,
+        radius: 18,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(15, 13, 15, 13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    prompt.kicker.toUpperCase(),
+                    style: TextStyle(
+                      color: colors.primary,
+                      fontSize: 9.5,
+                      letterSpacing: 1.3,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Expanded(
+                    child: Text(
+                      prompt.question,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontFamily: MizanFonts.serif,
+                        fontSize: 15.5,
+                        height: 1.28,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Text(
+                        'Begin',
+                        style: TextStyle(
+                          color: colors.accent,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 14,
+                        color: colors.accent,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JournalEmptyNote extends StatelessWidget {
+  const _JournalEmptyNote({required this.onStart});
+
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return JournalPaper(
+      elevated: true,
+      showCorner: true,
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'A quiet place for your notes',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontFamily: MizanFonts.serif,
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Write what you noticed, learned, or want to carry with you. One honest line is enough to begin.',
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 13.5,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: onStart,
+            icon: const Icon(Icons.edit_outlined, size: 17),
+            label: const Text('Open a blank page'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: colors.primary,
+              side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(13),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Reflection {
@@ -700,8 +1143,11 @@ class _ReflectionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final words = _reflectionWordCount(entry.body);
+    final minutes = (words / 180).ceil().clamp(1, 99);
     return JournalPaper(
       selected: selected,
+      elevated: !selected,
       padding: EdgeInsets.zero,
       child: Material(
         color: Colors.transparent,
@@ -710,7 +1156,7 @@ class _ReflectionTile extends StatelessWidget {
           onTap: onTap,
           onLongPress: onLongPress,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+            padding: const EdgeInsets.fromLTRB(20, 15, 14, 15),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -720,36 +1166,48 @@ class _ReflectionTile extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Flexible(
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.accentSoft.withValues(alpha: 0.75),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
                             child: Text(
-                              entry.mood.isEmpty ? 'Note' : entry.mood,
+                              (entry.mood.isEmpty ? 'Note' : entry.mood)
+                                  .toUpperCase(),
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: colors.accent,
-                                fontSize: 10.5,
-                                letterSpacing: 0.6,
+                                fontSize: 9.5,
+                                letterSpacing: 0.8,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
                           const Spacer(),
                           if (entry.isPrivate)
-                            Icon(
-                              Icons.lock_outline_rounded,
-                              size: 13,
-                              color: colors.iconSecondary,
+                            Padding(
+                              padding: const EdgeInsets.only(right: 5),
+                              child: Icon(
+                                Icons.lock_outline_rounded,
+                                size: 12.5,
+                                color: colors.iconSecondary,
+                              ),
                             ),
-                          const SizedBox(width: 6),
                           Text(
                             _date(entry.date),
                             style: TextStyle(
                               fontSize: 11,
                               color: colors.textSecondary,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       // The title carries the journal feel: serif, generous,
                       // written rather than listed.
                       Text(
@@ -758,11 +1216,11 @@ class _ReflectionTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.textPrimary,
-                          fontFamily: 'MizanSerif',
-                          fontSize: 20,
+                          fontFamily: MizanFonts.serif,
+                          fontSize: 20.5,
                           height: 1.25,
                           letterSpacing: 0.1,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -772,9 +1230,28 @@ class _ReflectionTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.textSecondary,
-                          height: 1.62,
+                          height: 1.6,
                           fontSize: 13.5,
                         ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.schedule_rounded,
+                            size: 12,
+                            color: colors.textMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$minutes min read · $words word${words == 1 ? '' : 's'}',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -799,7 +1276,6 @@ class _ReflectionTile extends StatelessWidget {
     );
   }
 }
-
 
 class _ReflectionSelectionToolbar extends StatelessWidget {
   const _ReflectionSelectionToolbar({
@@ -916,12 +1392,16 @@ class _ComposeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return FloatingActionButton(
+    return FloatingActionButton.extended(
       backgroundColor: colors.primary,
       foregroundColor: colors.onPrimary,
-      tooltip: 'Write reflection',
+      tooltip: 'Write a reflection',
       onPressed: onTap,
-      child: const Icon(Icons.edit_outlined),
+      icon: const Icon(Icons.edit_outlined, size: 19),
+      label: const Text(
+        'Write',
+        style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.2),
+      ),
     );
   }
 }
@@ -1321,23 +1801,82 @@ class _ReadingTabState extends State<_ReadingTab> {
             prompt: 'Your shelf is being prepared.',
           );
         }
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-          itemCount: books.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 14),
-          itemBuilder: (context, index) {
-            final book = books[index];
-            final isContinue =
-                _lastProgress?['book_id']?.toString() == book.id.toString();
-            return _ReadingTile(
-              book: book,
-              isContinue: isContinue,
-              chapter:
-                  isContinue
-                      ? (_lastProgress?['chapter_number'] as num?)?.toInt()
-                      : null,
-            );
+        final colors = context.colors;
+        return RefreshIndicator(
+          color: colors.primary,
+          onRefresh: () async {
+            final future = BackendApi.instance.getBooks();
+            setState(() => _booksFuture = future);
+            try {
+              await future;
+            } catch (_) {}
+            await _loadLastProgress();
           },
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Reading shelf',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontFamily: MizanFonts.serif,
+                            fontSize: 25,
+                            height: 1.15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${books.length} book${books.length == 1 ? '' : 's'} to sit with and return to.',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 13,
+                            height: 1.4,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh shelf',
+                    onPressed: () {
+                      setState(_reloadBooks);
+                      unawaited(_loadLastProgress());
+                    },
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      color: colors.iconSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              for (final book in books)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _ReadingTile(
+                    book: book,
+                    isContinue:
+                        _lastProgress?['book_id']?.toString() ==
+                        book.id.toString(),
+                    chapter:
+                        _lastProgress?['book_id']?.toString() ==
+                                book.id.toString()
+                            ? (_lastProgress?['chapter_number'] as num?)
+                                ?.toInt()
+                            : null,
+                  ),
+                ),
+            ],
+          ),
         );
       },
     );
@@ -1353,88 +1892,214 @@ class _ReadingTile extends StatelessWidget {
   final BookRead book;
   final bool isContinue;
   final int? chapter;
+
+  String get _meta {
+    if (book.pageCount > 0) return '${book.pageCount} pages';
+    if ((book.chapterCount ?? 0) > 0) return '${book.chapterCount} chapters';
+    final format = (book.fileFormat ?? '').toUpperCase();
+    return format.isEmpty ? 'Book' : format;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final coverUrl = book.coverUrl?.trim() ?? '';
+    final meta = [
+      _meta,
+      if ((book.totalReadingTime ?? 0) > 0) '${book.totalReadingTime} min read',
+    ].join(' · ');
     return Material(
       color: colors.surfaceElevated,
-      borderRadius: BorderRadius.circular(MizanRadii.card),
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
-        borderRadius: BorderRadius.circular(MizanRadii.card),
+        borderRadius: BorderRadius.circular(20),
         onTap: () => _openReader(context, book),
-        child: Padding(
-          padding: MizanSpacing.card,
-          child: Column(
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colors.borderSubtle),
+          ),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (isContinue)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    'Continue reading${chapter == null ? '' : ' - Chapter $chapter'}',
-                    style: TextStyle(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
+                width: 68,
+                height: 98,
                 decoration: BoxDecoration(
-                  color: colors.successContainer,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: colors.scrim.withValues(alpha: 0.16),
+                      blurRadius: 10,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
                 ),
-                child: Text(
-                  book.category.toUpperCase(),
-                  style: TextStyle(
-                    color: colors.success,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
+                clipBehavior: Clip.antiAlias,
+                child:
+                    coverUrl.isNotEmpty
+                        ? MizanNetworkImage(
+                          coverUrl,
+                          fit: BoxFit.cover,
+                          width: 68,
+                          height: 98,
+                          placeholderColor: colors.primaryContainer,
+                          errorBuilder:
+                              (_, __, ___) => _MiniCover(book: book),
+                        )
+                        : _MiniCover(book: book),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isContinue)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.play_circle_fill_rounded,
+                              size: 14,
+                              color: colors.primary,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                'Continue reading${chapter == null ? '' : ' · Chapter $chapter'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.primary,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Text(
+                      book.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontFamily: MizanFonts.serif,
+                        fontSize: 18.5,
+                        height: 1.24,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      book.author.isEmpty ? 'Unknown author' : book.author,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.primary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (book.description != null &&
+                        book.description!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        book.description!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 12.5,
+                          height: 1.42,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 7),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Padding(
+                padding: const EdgeInsets.only(top: 36),
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 16,
+                    color: dark ? colors.onPrimaryContainer : colors.primary,
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                book.title,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontFamily: MizanFonts.serif,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                book.author,
-                style: TextStyle(
-                  color: colors.primary,
-                  fontFamily: MizanFonts.serif,
-                  fontSize: 14,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-              if (book.description != null && book.description!.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  book.description!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.textSecondary, height: 1.5),
-                ),
-              ],
-              const SizedBox(height: 14),
-              Text(
-                '${book.chapterCount ?? 0} chapters \u00b7 ${book.totalReadingTime ?? 0} min read',
-                style: TextStyle(color: colors.textSecondary, fontSize: 11.5),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _MiniCover extends StatelessWidget {
+  const _MiniCover({required this.book});
+  final BookRead book;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            dark ? colors.primaryContainer : const Color(0xFFF1E3D1),
+            dark ? colors.surfaceContainerHigh : const Color(0xFFE3CEB2),
+          ],
+        ),
+      ),
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Icon(
+            Icons.menu_book_rounded,
+            size: 16,
+            color: colors.primary.withValues(alpha: 0.85),
+          ),
+          Text(
+            book.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontFamily: MizanFonts.serif,
+              fontSize: 9.5,
+              height: 1.2,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2317,7 +2982,10 @@ class _ReaderPage extends StatelessWidget {
   }
 }
 
-Future<JourneyReflection?> _composeReflection(BuildContext context) {
+Future<JourneyReflection?> _composeReflection(
+  BuildContext context, {
+  _JournalPrompt? prompt,
+}) {
   return showModalBottomSheet<JourneyReflection>(
     context: context,
     isScrollControlled: true,
@@ -2327,12 +2995,14 @@ Future<JourneyReflection?> _composeReflection(BuildContext context) {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
-    builder: (context) => const _ComposeSheet(),
+    builder: (context) => _ComposeSheet(initialPrompt: prompt),
   );
 }
 
 class _ComposeSheet extends StatefulWidget {
-  const _ComposeSheet();
+  const _ComposeSheet({this.initialPrompt});
+
+  final _JournalPrompt? initialPrompt;
 
   @override
   State<_ComposeSheet> createState() => _ComposeSheetState();
@@ -2342,7 +3012,7 @@ class _ComposeSheetState extends State<_ComposeSheet> {
   final _titleController = TextEditingController();
   final _bodyController = TextEditingController();
   String? _mood;
-  String? _prompt;
+  late _JournalPrompt? _prompt = widget.initialPrompt;
   bool _shareWithFamily = false;
   bool _saving = false;
 
@@ -2434,17 +3104,9 @@ class _ComposeSheetState extends State<_ComposeSheet> {
     final today = MaterialLocalizations.of(
       context,
     ).formatMediumDate(DateTime.now());
-    final bodyHint = switch (_prompt) {
-      'What stayed with me?' =>
-        'Write about the thought, verse, or moment that stayed with you...',
-      'What am I grateful for?' =>
-        'Name one thing you received, noticed, or want to thank Allah for...',
-      'What needs care?' =>
-        'Give this feeling or intention a little room on the page...',
-      'A quiet intention' =>
-        'Write one small intention you would like to carry forward...',
-      _ => 'Write freely. This page is yours...',
-    };
+    final bodyHint = _prompt?.hint ?? 'Write freely. This page is yours...';
+    final words = _reflectionWordCount(_bodyController.text);
+    final bodyEmpty = _bodyController.text.trim().isEmpty;
     return PopScope(
       canPop: !_hasUnsavedChanges && !_saving,
       onPopInvokedWithResult: (didPop, _) {
@@ -2452,10 +3114,10 @@ class _ComposeSheetState extends State<_ComposeSheet> {
       },
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
         ),
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(24, 4, 24, 24 + bottomInset),
+          padding: EdgeInsets.fromLTRB(20, 2, 20, 22 + bottomInset),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2464,16 +3126,16 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: 48,
-                    height: 48,
+                    width: 46,
+                    height: 46,
                     decoration: BoxDecoration(
                       color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(15),
                     ),
                     child: Icon(
                       Icons.auto_stories_outlined,
                       color: colors.onPrimaryContainer,
-                      size: 23,
+                      size: 22,
                     ),
                   ),
                   const SizedBox(width: 13),
@@ -2485,28 +3147,28 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                           'PRIVATE JOURNAL',
                           style: TextStyle(
                             color: colors.primary,
-                            fontSize: 11,
+                            fontSize: 10.5,
                             letterSpacing: 1.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         Text(
                           'A page for today',
                           style: TextStyle(
                             color: colors.textPrimary,
                             fontFamily: MizanFonts.serif,
-                            fontSize: 25,
+                            fontSize: 24,
                             height: 1.12,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 4),
                         Text(
                           today,
                           style: TextStyle(
                             color: colors.textSecondary,
-                            fontSize: 12.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -2523,47 +3185,78 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                   ),
                 ],
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 16),
               Text(
                 'What is present for you today?',
                 style: TextStyle(
                   color: colors.textSecondary,
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final prompt in [
-                    'What stayed with me?',
-                    'What am I grateful for?',
-                    'What needs care?',
-                    'A quiet intention',
-                  ])
-                    _Pill(
-                      prompt,
-                      color: colors.primaryContainer,
-                      textColor: colors.onPrimaryContainer,
-                      selected: _prompt == prompt,
-                      onTap:
-                          () => setState(
-                            () => _prompt = _prompt == prompt ? null : prompt,
-                          ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: colors.border),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final prompt in _journalPrompts)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _Pill(
+                          prompt.label,
+                          color: colors.primaryContainer,
+                          textColor: colors.onPrimaryContainer,
+                          selected: _prompt == prompt,
+                          onTap:
+                              () => setState(
+                                () =>
+                                    _prompt = _prompt == prompt ? null : prompt,
+                              ),
+                        ),
+                      ),
+                  ],
                 ),
+              ),
+              if (_prompt != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                  decoration: BoxDecoration(
+                    color: colors.accentSoft.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.lightbulb_outline_rounded,
+                        size: 16,
+                        color: colors.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _prompt!.why,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 11.5,
+                            height: 1.4,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              JournalPaper(
+                showCorner: true,
+                showRules: false,
+                elevated: true,
+                radius: 22,
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2574,53 +3267,90 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontFamily: MizanFonts.serif,
-                        fontSize: 19,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
                       ),
                       decoration: InputDecoration(
                         hintText: 'Give this page a title',
-                        hintStyle: TextStyle(color: colors.textMuted),
+                        hintStyle: TextStyle(
+                          color: colors.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
                         border: InputBorder.none,
                         contentPadding: EdgeInsets.zero,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Container(height: 1, color: colors.divider),
                     TextField(
                       controller: _bodyController,
                       onChanged: (_) => setState(() {}),
                       textCapitalization: TextCapitalization.sentences,
                       textAlignVertical: TextAlignVertical.top,
-                      minLines: 8,
-                      maxLines: 16,
+                      minLines: 9,
+                      maxLines: 18,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontSize: 16,
-                        height: 1.7,
+                        fontFamily: MizanFonts.serif,
+                        fontSize: 16.5,
+                        height: 1.68,
                       ),
                       decoration: InputDecoration(
                         hintText: bodyHint,
                         hintStyle: TextStyle(
                           color: colors.textMuted,
+                          fontFamily: MizanFonts.serif,
+                          fontSize: 15.5,
                           height: 1.6,
                         ),
                         border: InputBorder.none,
-                        contentPadding: const EdgeInsets.only(top: 16),
+                        contentPadding: const EdgeInsets.only(top: 12),
                       ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.lock_outline_rounded,
+                          size: 12,
+                          color: colors.textMuted,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            'One honest line is enough.',
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          bodyEmpty
+                              ? ''
+                              : '$words word${words == 1 ? '' : 's'}',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 19),
+              const SizedBox(height: 16),
               Text(
                 'How does this page feel?',
                 style: TextStyle(
                   color: colors.textSecondary,
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -2630,6 +3360,7 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                     'Peaceful',
                     'Hopeful',
                     'Tender',
+                    'Reflective',
                   ])
                     _Pill(
                       mood,
@@ -2643,13 +3374,13 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                     ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               Container(
-                padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                padding: const EdgeInsets.fromLTRB(14, 9, 8, 9),
                 decoration: BoxDecoration(
                   color: colors.surfaceContainer,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colors.border),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: colors.borderSubtle),
                 ),
                 child: Row(
                   children: [
@@ -2658,9 +3389,9 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                           ? Icons.people_alt_outlined
                           : Icons.lock_outline_rounded,
                       color: colors.iconSecondary,
-                      size: 21,
+                      size: 20,
                     ),
-                    const SizedBox(width: 11),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2671,17 +3402,18 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                                 : 'Private journal entry',
                             style: TextStyle(
                               color: colors.textPrimary,
+                              fontSize: 13,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 1),
                           Text(
                             _shareWithFamily
                                 ? 'Your family can read this reflection.'
                                 : 'Only you can read this reflection.',
                             style: TextStyle(
                               color: colors.textSecondary,
-                              fontSize: 12,
+                              fontSize: 11.5,
                             ),
                           ),
                         ],
@@ -2696,24 +3428,59 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: const Icon(Icons.bookmark_add_outlined, size: 19),
+                  onPressed: _saving || bodyEmpty ? null : _save,
+                  icon:
+                      _saving
+                          ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colors.onPrimary,
+                            ),
+                          )
+                          : const Icon(Icons.bookmark_add_outlined, size: 19),
                   label: Text(
-                    _saving ? 'Keeping your note...' : 'Keep this note',
+                    _saving ? 'Keeping your page...' : 'Keep this page',
                   ),
                   style: FilledButton.styleFrom(
                     backgroundColor: colors.primary,
                     foregroundColor: colors.onPrimary,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    disabledBackgroundColor: colors.borderSubtle,
+                    disabledForegroundColor: colors.textMuted,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(height: 9),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.cloud_off_outlined,
+                    size: 13,
+                    color: colors.textMuted,
+                  ),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      'Saved on this device first, then synced when online.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -2847,83 +3614,229 @@ class _ReflectionDetailPageState extends State<_ReflectionDetailPage> {
         body: SafeArea(
           child: SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
-              24,
-              20,
-              24,
+              18,
+              10,
+              18,
               32 + MediaQuery.viewInsetsOf(context).bottom,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.reflection.mood,
-                  style: TextStyle(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w700,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: JournalPaper(
+                  elevated: true,
+                  radius: 24,
+                  showRules: false,
+                  padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_saving) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            minHeight: 3,
+                            color: colors.primary,
+                            backgroundColor: colors.surfaceContainerHigh,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              (widget.reflection.mood.trim().isEmpty
+                                      ? 'Reflection'
+                                      : widget.reflection.mood)
+                                  .toUpperCase(),
+                              style: TextStyle(
+                                color: colors.onPrimaryContainer,
+                                fontSize: 9.5,
+                                letterSpacing: 1,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          Icon(
+                            widget.reflection.isPrivate
+                                ? Icons.lock_outline_rounded
+                                : Icons.people_outline_rounded,
+                            size: 14,
+                            color: colors.iconSecondary,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            widget.reflection.isPrivate
+                                ? 'Private'
+                                : 'Shared with family',
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      _editing
+                          ? TextField(
+                            controller: _titleController,
+                            onChanged: (_) => setState(() {}),
+                            textCapitalization: TextCapitalization.sentences,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontFamily: MizanFonts.serif,
+                              fontSize: 28,
+                              height: 1.22,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Give this page a title',
+                              hintStyle: TextStyle(color: colors.textMuted),
+                              border: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          )
+                          : Text(
+                            _titleController.text.trim().isEmpty
+                                ? 'Untitled page'
+                                : _titleController.text,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontFamily: MizanFonts.serif,
+                              fontSize: 28,
+                              height: 1.22,
+                              letterSpacing: 0.1,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _date(
+                          DateTime.tryParse(
+                            widget.reflection.date ??
+                                widget.reflection.createdAt,
+                          ),
+                        ),
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Divider(
+                              color: colors.borderSubtle,
+                              height: 1,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Icon(
+                              Icons.auto_stories_outlined,
+                              size: 15,
+                              color: colors.primary.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          Expanded(
+                            child: Divider(
+                              color: colors.borderSubtle,
+                              height: 1,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      _editing
+                          ? TextField(
+                            controller: _bodyController,
+                            onChanged: (_) => setState(() {}),
+                            autofocus: true,
+                            minLines: 12,
+                            maxLines: null,
+                            textCapitalization: TextCapitalization.sentences,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontFamily: MizanFonts.serif,
+                              fontSize: 18,
+                              height: 1.8,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Write freely...',
+                              hintStyle: TextStyle(color: colors.textMuted),
+                              border: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          )
+                          : SelectableText(
+                            _bodyController.text.trim().isEmpty
+                                ? 'This page is still blank.'
+                                : _bodyController.text,
+                            style: TextStyle(
+                              color:
+                                  _bodyController.text.trim().isEmpty
+                                      ? colors.textMuted
+                                      : colors.textPrimary,
+                              fontFamily: MizanFonts.serif,
+                              fontStyle:
+                                  _bodyController.text.trim().isEmpty
+                                      ? FontStyle.italic
+                                      : FontStyle.normal,
+                              fontSize: 18.5,
+                              height: 1.85,
+                              letterSpacing: 0.1,
+                            ),
+                          ),
+                      const SizedBox(height: 24),
+                      Divider(color: colors.borderSubtle, height: 1),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.schedule_rounded,
+                            size: 13,
+                            color: colors.textMuted,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              () {
+                                final words = _reflectionWordCount(
+                                  _bodyController.text,
+                                );
+                                final minutes = (words / 180).ceil().clamp(
+                                  1,
+                                  99,
+                                );
+                                return '$words word${words == 1 ? '' : 's'} · $minutes min read';
+                              }(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 18),
-                _editing
-                    ? TextField(
-                      controller: _titleController,
-                      onChanged: (_) => setState(() {}),
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontFamily: MizanFonts.serif,
-                        fontSize: 30,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                      ),
-                    )
-                    : Text(
-                      _titleController.text,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontFamily: MizanFonts.serif,
-                        fontSize: 30,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                const SizedBox(height: 12),
-                Text(
-                  _date(
-                    DateTime.tryParse(
-                      widget.reflection.date ?? widget.reflection.createdAt,
-                    ),
-                  ),
-                  style: TextStyle(color: colors.textSecondary),
-                ),
-                const SizedBox(height: 28),
-                _editing
-                    ? TextField(
-                      controller: _bodyController,
-                      onChanged: (_) => setState(() {}),
-                      autofocus: true,
-                      minLines: 12,
-                      maxLines: null,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 17,
-                        height: 1.7,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'Write freely...',
-                        hintStyle: TextStyle(color: colors.textMuted),
-                        border: InputBorder.none,
-                      ),
-                    )
-                    : Text(
-                      _bodyController.text,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontFamily: MizanFonts.serif,
-                        fontSize: 19,
-                        height: 1.8,
-                      ),
-                    ),
-              ],
+              ),
             ),
           ),
         ),

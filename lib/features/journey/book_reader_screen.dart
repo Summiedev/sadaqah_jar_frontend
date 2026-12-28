@@ -7,11 +7,14 @@ import 'package:flutter/material.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 
 import '../../core/theme/design_tokens.dart';
+import '../../core/theme/mizan_fonts.dart';
 import '../../core/theme/theme_extensions.dart';
 import '../../services/backend_api.dart';
 import '../../services/book_offline_store.dart';
-import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
+/// Reader chrome that treats every format as a book: warm paper, quiet
+/// controls, a visible sense of place, and serif text that is comfortable to
+/// stay with.
 class BookReaderScreen extends StatefulWidget {
   const BookReaderScreen({
     super.key,
@@ -54,6 +57,12 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
       await BookOfflineStore.instance.saveDetail(book);
     }
     return book;
+  }
+
+  void _retryLoad() {
+    setState(() {
+      _future = _loadBook();
+    });
   }
 
   Future<void> _saveForOffline() async {
@@ -123,14 +132,15 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
       } else {
         await BackendApi.instance.unbookmarkBook(bookId: widget.book.id);
       }
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              _bookmarked ? 'Book saved' : 'Book removed from saved',
+              _bookmarked ? 'Book saved to your bookmarks' : 'Bookmark removed',
             ),
           ),
         );
+      }
     } catch (_) {
       if (mounted) setState(() => _bookmarked = previous);
     } finally {
@@ -146,19 +156,43 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    final author = widget.book.author.trim();
     return Scaffold(
-      backgroundColor: context.colors.background,
+      backgroundColor: colors.background,
       appBar: AppBar(
-        backgroundColor: context.colors.surface,
+        backgroundColor: colors.background,
         surfaceTintColor: Colors.transparent,
-        title: Text(
-          widget.book.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontFamily: MizanFonts.serif,
-            fontWeight: FontWeight.w700,
-          ),
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        titleSpacing: 4,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.book.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontFamily: MizanFonts.serif,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (author.isNotEmpty)
+              Text(
+                author,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
         ),
         actions: [
           if (!widget.adminPreview)
@@ -169,6 +203,7 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
                 _bookmarked
                     ? Icons.bookmark_rounded
                     : Icons.bookmark_border_rounded,
+                color: _bookmarked ? colors.primary : colors.iconPrimary,
               ),
             ),
           if (!widget.adminPreview)
@@ -182,23 +217,31 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                      : const Icon(Icons.download_for_offline_outlined),
+                      : Icon(
+                        Icons.download_for_offline_outlined,
+                        color: colors.iconPrimary,
+                      ),
             ),
+          const SizedBox(width: 4),
         ],
       ),
       body: FutureBuilder<BookDetail>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return Center(
-              child: CircularProgressIndicator(color: context.colors.primary),
+            return _ReaderLoading(
+              title: widget.book.title,
+              body: 'Opening your book on warm paper...',
             );
           }
-          if (snapshot.hasError) {
+          if (snapshot.hasError || snapshot.data == null) {
             return _ReaderState(
               icon: Icons.menu_book_outlined,
               title: 'This book is not available',
-              body: 'It may have been unpublished or removed.',
+              body:
+                  'It may have been unpublished or removed. Check your connection and try again.',
+              actionLabel: 'Try again',
+              onAction: _retryLoad,
             );
           }
           final book = snapshot.data!;
@@ -206,10 +249,9 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
               (book.fileFormat ?? widget.book.fileFormat ?? '').toLowerCase();
           if (format == 'pdf' && (book.fileUrl ?? '').isNotEmpty) {
             unawaited(
-              BackendApi.instance.saveReadingProgress(
-                bookId: book.id,
-                chapterNumber: 1,
-              ),
+              BackendApi.instance
+                  .saveReadingProgress(bookId: book.id, chapterNumber: 1)
+                  .catchError((_) {}),
             );
             return _PdfBook(
               bookId: book.id,
@@ -221,6 +263,7 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
             return _EpubBook(
               bookId: book.id,
               url: BackendApi.instance.absoluteApiUrl(book.fileUrl!),
+              title: book.title,
               controllerBuilder: _setEpubController,
             );
           }
@@ -251,8 +294,86 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
   }
 }
 
+/// Shared first-open state used by PDF, EPUB and image downloads.
+class _ReaderLoading extends StatelessWidget {
+  const _ReaderLoading({required this.title, required this.body});
+
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 78,
+                height: 78,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.auto_stories_rounded,
+                  color: colors.primary,
+                  size: 34,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontFamily: MizanFonts.serif,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                body,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: 120,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    minHeight: 4,
+                    color: colors.primary,
+                    backgroundColor: colors.surfaceContainerHigh,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PdfBook extends StatefulWidget {
-  const _PdfBook({required this.bookId, required this.url, required this.title});
+  const _PdfBook({
+    required this.bookId,
+    required this.url,
+    required this.title,
+  });
 
   final int bookId;
   final String url;
@@ -264,6 +385,9 @@ class _PdfBook extends StatefulWidget {
 
 class _PdfBookState extends State<_PdfBook> {
   late Future<File> _future;
+  final PdfViewerController _controller = PdfViewerController();
+  int _currentPage = 1;
+  int _pageCount = 0;
 
   @override
   void initState() {
@@ -276,28 +400,71 @@ class _PdfBookState extends State<_PdfBook> {
   }
 
   @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return FutureBuilder<File>(
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const _ReaderState(
-            icon: Icons.download_for_offline_outlined,
-            title: 'Preparing this book',
-            body: 'Saving it on this device for reliable reading.',
+          return _ReaderLoading(
+            title: widget.title,
+            body: 'Saving the PDF on this device so pages turn smoothly.',
           );
         }
         if (snapshot.hasError || snapshot.data == null) {
-          return const _ReaderState(
+          return _ReaderState(
             icon: Icons.error_outline_rounded,
             title: 'Could not open this PDF',
             body: 'Connect to the internet and try again.',
+            actionLabel: 'Try again',
+            onAction: () {
+              setState(() {
+                _future = BookOfflineStore.instance.downloadContent(
+                  bookId: widget.bookId,
+                  url: widget.url,
+                  format: 'pdf',
+                );
+              });
+            },
           );
         }
-        return SfPdfViewer.file(
-          snapshot.data!,
-          canShowScrollHead: true,
-          canShowScrollStatus: true,
+        return Stack(
+          children: [
+            SfPdfViewer.file(
+              snapshot.data!,
+              controller: _controller,
+              canShowScrollHead: false,
+              canShowScrollStatus: false,
+              pageLayoutMode: PdfPageLayoutMode.continuous,
+              scrollDirection: PdfScrollDirection.vertical,
+              onDocumentLoaded: (details) {
+                if (!mounted) return;
+                setState(() => _pageCount = details.document.pages.count);
+              },
+              onPageChanged: (details) {
+                if (!mounted) return;
+                setState(() => _currentPage = details.newPageNumber);
+              },
+            ),
+            if (_pageCount > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 14,
+                child: Center(
+                  child: _PagePill(
+                    label: 'Page $_currentPage of $_pageCount',
+                    background: colors.surfaceElevated.withValues(alpha: 0.94),
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );
@@ -308,11 +475,13 @@ class _EpubBook extends StatefulWidget {
   const _EpubBook({
     required this.bookId,
     required this.url,
+    required this.title,
     required this.controllerBuilder,
   });
 
   final int bookId;
   final String url;
+  final String title;
   final EpubController Function(Uint8List bytes) controllerBuilder;
 
   @override
@@ -339,28 +508,58 @@ class _EpubBookState extends State<_EpubBook> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return FutureBuilder<EpubController>(
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return Center(
-            child: CircularProgressIndicator(color: context.colors.primary),
+          return _ReaderLoading(
+            title: widget.title,
+            body: 'Saving the EPUB and laying out its pages...',
           );
         }
-        if (snapshot.hasError) {
-          return const _ReaderState(
+        if (snapshot.hasError || snapshot.data == null) {
+          return _ReaderState(
             icon: Icons.error_outline_rounded,
             title: 'Could not open EPUB',
-            body: 'Try again in a moment.',
+            body: 'Connect to the internet and try again.',
+            actionLabel: 'Try again',
+            onAction: () {
+              setState(() {
+                _future = _load();
+              });
+            },
           );
         }
-        return EpubView(controller: snapshot.data!);
+        return ColoredBox(
+          color: colors.surfaceElevated,
+          child: EpubView(
+            controller: snapshot.data!,
+            builders: EpubViewBuilders<DefaultBuilderOptions>(
+              options: DefaultBuilderOptions(
+                textStyle: TextStyle(
+                  color: colors.textPrimary,
+                  fontFamily: MizanFonts.serif,
+                  fontSize: 17.5,
+                  height: 1.75,
+                ),
+                chapterPadding: const EdgeInsets.fromLTRB(22, 16, 22, 20),
+                paragraphPadding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+              loaderBuilder:
+                  (_) => _ReaderLoading(
+                    title: widget.title,
+                    body: 'Opening your chapter...',
+                  ),
+            ),
+          ),
+        );
       },
     );
   }
 }
 
-class _ImageBook extends StatelessWidget {
+class _ImageBook extends StatefulWidget {
   const _ImageBook({
     required this.pages,
     required this.index,
@@ -372,7 +571,43 @@ class _ImageBook extends StatelessWidget {
   final ValueChanged<int> onChanged;
 
   @override
+  State<_ImageBook> createState() => _ImageBookState();
+}
+
+class _ImageBookState extends State<_ImageBook> {
+  late int _index = widget.index.clamp(
+    0,
+    widget.pages.isEmpty ? 0 : widget.pages.length - 1,
+  );
+  late final PageController _pageController = PageController(
+    initialPage: _index,
+  );
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int value) {
+    if (widget.pages.isEmpty) return;
+    final next = value.clamp(0, widget.pages.length - 1);
+    if (next == _index) return;
+    setState(() => _index = next);
+    widget.onChanged(next);
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    final pages = widget.pages;
     if (pages.isEmpty) {
       return const _ReaderState(
         icon: Icons.image_not_supported_outlined,
@@ -382,37 +617,108 @@ class _ImageBook extends StatelessWidget {
     }
     return Column(
       children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(
-            horizontal: MizanSpacing.lg,
-            vertical: MizanSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            color: context.colors.surface,
-            border: Border(bottom: BorderSide(color: context.colors.border)),
-          ),
-          child: Text(
-            'Page ${index + 1} of ${pages.length}',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: context.colors.textSecondary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
         Expanded(
           child: PageView.builder(
+            controller: _pageController,
             itemCount: pages.length,
-            onPageChanged: onChanged,
+            onPageChanged: (value) {
+              if (value == _index) return;
+              setState(() => _index = value);
+              widget.onChanged(value);
+            },
             itemBuilder: (context, pageIndex) {
               final page = pages[pageIndex];
-              return InteractiveViewer(
-                minScale: 1,
-                maxScale: 4,
-                child: _CachedBookPage(page: page),
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                child: Center(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: colors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.scrim.withValues(alpha: 0.16),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InteractiveViewer(
+                      minScale: 1,
+                      maxScale: 4,
+                      child: _CachedBookPage(page: page),
+                    ),
+                  ),
+                ),
               );
             },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            decoration: BoxDecoration(
+              color: colors.background,
+              border: Border(top: BorderSide(color: colors.borderSubtle)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      onPressed: _index > 0 ? () => _goTo(_index - 1) : null,
+                      tooltip: 'Previous page',
+                      icon: const Icon(Icons.arrow_back_rounded),
+                    ),
+                    Expanded(
+                      child: Text(
+                        'Page ${_index + 1} of ${pages.length}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontFamily: MizanFonts.serif,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed:
+                          _index < pages.length - 1
+                              ? () => _goTo(_index + 1)
+                              : null,
+                      tooltip: 'Next page',
+                      icon: const Icon(Icons.arrow_forward_rounded),
+                    ),
+                  ],
+                ),
+                if (pages.length > 1)
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 14,
+                      ),
+                      activeTrackColor: colors.primary,
+                      inactiveTrackColor: colors.surfaceContainerHigh,
+                      thumbColor: colors.primary,
+                    ),
+                    child: Slider(
+                      value: _index.toDouble(),
+                      min: 0,
+                      max: (pages.length - 1).toDouble(),
+                      divisions: pages.length - 1,
+                      onChanged: (value) => _goTo(value.round()),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ],
@@ -447,24 +753,29 @@ class _CachedBookPageState extends State<_CachedBookPage> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return FutureBuilder<File>(
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Center(
-            child: CircularProgressIndicator(color: context.colors.primary),
+            child: Padding(
+              padding: const EdgeInsets.all(36),
+              child: CircularProgressIndicator(color: colors.primary),
+            ),
           );
         }
         if (snapshot.hasError || snapshot.data == null) {
-          return const _ReaderState(
+          return _ReaderState(
             icon: Icons.broken_image_outlined,
             title: 'Page image unavailable',
-            body: 'Connect to the internet to save this page for offline reading.',
+            body:
+                'Connect to the internet to save this page for offline reading.',
+            actionLabel: 'Try again',
+            onAction: () => setState(() => _future = _load()),
           );
         }
-        return Center(
-          child: Image.file(snapshot.data!, fit: BoxFit.contain),
-        );
+        return Image.file(snapshot.data!, fit: BoxFit.contain);
       },
     );
   }
@@ -482,117 +793,447 @@ class _ChapterBook extends StatefulWidget {
 
 class _ChapterBookState extends State<_ChapterBook> {
   int _selectedIndex = 0;
+  double _fontSize = 19;
+  bool _restoringPosition = true;
 
   @override
-  Widget build(BuildContext context) {
+  void initState() {
+    super.initState();
+    _restorePosition();
+  }
+
+  Future<void> _restorePosition() async {
+    try {
+      final progress = await BackendApi.instance.getLastReadingProgress();
+      if (!mounted) return;
+      final progressBook = (progress?['book_id'] as num?)?.toInt();
+      final chapterNumber = (progress?['chapter_number'] as num?)?.toInt();
+      final index = widget.chapters.indexWhere(
+        (chapter) => chapter.chapterNumber == chapterNumber,
+      );
+      if (progressBook == widget.bookId && index >= 0) {
+        setState(() => _selectedIndex = index);
+      }
+    } catch (_) {
+      // A missing progress record simply opens at the first chapter.
+    } finally {
+      if (mounted) setState(() => _restoringPosition = false);
+    }
+  }
+
+  void _persistProgress() {
     final chapter = widget.chapters[_selectedIndex];
-    final isFirst = _selectedIndex == 0;
-    final isLast = _selectedIndex == widget.chapters.length - 1;
-    return Column(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              MizanSpacing.xxl,
-              MizanSpacing.lg,
-              MizanSpacing.xxl,
-              MizanSpacing.xxl,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  chapter.title,
+    unawaited(
+      BackendApi.instance
+          .saveReadingProgress(
+            bookId: widget.bookId,
+            chapterNumber: chapter.chapterNumber,
+          )
+          .catchError((_) {}),
+    );
+  }
+
+  void _goToChapter(int index) {
+    if (index < 0 ||
+        index >= widget.chapters.length ||
+        index == _selectedIndex) {
+      return;
+    }
+    setState(() => _selectedIndex = index);
+    _persistProgress();
+  }
+
+  void _changeFontSize(double delta) {
+    setState(() => _fontSize = (_fontSize + delta).clamp(16.0, 25.0));
+  }
+
+  Future<void> _openContents() async {
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: context.colors.surfaceElevated,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (sheetContext) {
+        final colors = sheetContext.colors;
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 2, 22, 12),
+                child: Text(
+                  'Contents',
                   style: TextStyle(
-                    color: context.colors.textPrimary,
+                    color: colors.textPrimary,
                     fontFamily: MizanFonts.serif,
-                    fontSize: 26,
-                    height: 1.3,
+                    fontSize: 22,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Chapter ${chapter.chapterNumber}',
+              ),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  itemCount: widget.chapters.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 6),
+                  itemBuilder: (context, index) {
+                    final chapter = widget.chapters[index];
+                    final current = index == _selectedIndex;
+                    return Material(
+                      color:
+                          current
+                              ? colors.primaryContainer
+                              : Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => Navigator.pop(sheetContext, index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 13,
+                          ),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 28,
+                                child: Text(
+                                  '${chapter.chapterNumber}',
+                                  style: TextStyle(
+                                    color: colors.primary,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  chapter.title.trim().isEmpty
+                                      ? 'Chapter ${chapter.chapterNumber}'
+                                      : chapter.title,
+                                  style: TextStyle(
+                                    color:
+                                        current
+                                            ? colors.onPrimaryContainer
+                                            : colors.textPrimary,
+                                    fontFamily: MizanFonts.serif,
+                                    fontSize: 15.5,
+                                    height: 1.3,
+                                    fontWeight:
+                                        current
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              if (current)
+                                Icon(
+                                  Icons.menu_book_rounded,
+                                  size: 17,
+                                  color: colors.primary,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (selected != null && mounted) _goToChapter(selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final chapter = widget.chapters[_selectedIndex];
+    final isFirst = _selectedIndex == 0;
+    final isLast = _selectedIndex == widget.chapters.length - 1;
+    final progress =
+        (widget.chapters.length <= 1)
+            ? 1.0
+            : (_selectedIndex + 1) / widget.chapters.length;
+    final content = (chapter.content ?? '').trim();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 14, 2),
+          child: Row(
+            children: [
+              Icon(
+                Icons.menu_book_rounded,
+                size: 15,
+                color: colors.primary.withValues(alpha: 0.8),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'READING',
                   style: TextStyle(
-                    color: context.colors.textSecondary,
-                    fontSize: 12.5,
-                    fontStyle: FontStyle.italic,
+                    color: colors.primary,
+                    fontSize: 10.5,
+                    letterSpacing: 1.6,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: 24),
-                Divider(color: context.colors.divider),
-                const SizedBox(height: 20),
-                Text(
-                  chapter.content ?? '',
-                  style: TextStyle(
-                    color: context.colors.textPrimary,
-                    fontFamily: MizanFonts.serif,
-                    fontSize: 19,
-                    height: 1.9,
+              ),
+              IconButton(
+                tooltip: 'Smaller text',
+                visualDensity: VisualDensity.compact,
+                onPressed: _fontSize <= 16 ? null : () => _changeFontSize(-1),
+                icon: Icon(
+                  Icons.text_decrease_rounded,
+                  size: 20,
+                  color: colors.iconSecondary,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Larger text',
+                visualDensity: VisualDensity.compact,
+                onPressed: _fontSize >= 25 ? null : () => _changeFontSize(1),
+                icon: Icon(
+                  Icons.text_increase_rounded,
+                  size: 20,
+                  color: colors.iconSecondary,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Chapter contents',
+                visualDensity: VisualDensity.compact,
+                onPressed: _openContents,
+                icon: Icon(
+                  Icons.format_list_bulleted_rounded,
+                  size: 20,
+                  color: colors.iconSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            key: ValueKey('chapter-${chapter.id}'),
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 740),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(24, 26, 24, 34),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: colors.borderSubtle),
+                    boxShadow: [
+                      BoxShadow(
+                        color: colors.scrim.withValues(alpha: 0.06),
+                        blurRadius: 22,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              'CHAPTER ${chapter.chapterNumber}',
+                              style: TextStyle(
+                                color: colors.onPrimaryContainer,
+                                fontSize: 10,
+                                letterSpacing: 1.2,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          if (_restoringPosition)
+                            SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.6,
+                                color: colors.primary.withValues(alpha: 0.6),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        chapter.title.trim().isEmpty
+                            ? 'Chapter ${chapter.chapterNumber}'
+                            : chapter.title,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontFamily: MizanFonts.serif,
+                          fontSize: 28,
+                          height: 1.25,
+                          letterSpacing: 0.1,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Divider(
+                              color: colors.borderSubtle,
+                              height: 1,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Icon(
+                              Icons.auto_stories_outlined,
+                              size: 15,
+                              color: colors.primary.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          Expanded(
+                            child: Divider(
+                              color: colors.borderSubtle,
+                              height: 1,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      if (content.isEmpty)
+                        Text(
+                          'This chapter is waiting for its text.',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontFamily: MizanFonts.serif,
+                            fontStyle: FontStyle.italic,
+                            fontSize: 17,
+                            height: 1.7,
+                          ),
+                        )
+                      else
+                        SelectableText(
+                          content,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontFamily: MizanFonts.serif,
+                            fontSize: _fontSize,
+                            height: 1.85,
+                            letterSpacing: 0.1,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
         SafeArea(
           top: false,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(
-              MizanSpacing.xl,
-              MizanSpacing.md,
-              MizanSpacing.xl,
-              MizanSpacing.lg,
-            ),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
             decoration: BoxDecoration(
-              color: context.colors.surface,
-              border: Border(top: BorderSide(color: context.colors.border)),
+              color: colors.background,
+              border: Border(top: BorderSide(color: colors.borderSubtle)),
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed:
-                        isFirst
-                            ? null
-                            : () {
-                              setState(() => _selectedIndex--);
-                              BackendApi.instance.saveReadingProgress(
-                                bookId: widget.bookId,
-                                chapterNumber:
-                                    widget
-                                        .chapters[_selectedIndex]
-                                        .chapterNumber,
-                              );
-                            },
-                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                    label: const Text('Previous'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed:
-                        isLast
-                            ? null
-                            : () {
-                              setState(() => _selectedIndex++);
-                              BackendApi.instance.saveReadingProgress(
-                                bookId: widget.bookId,
-                                chapterNumber:
-                                    widget
-                                        .chapters[_selectedIndex]
-                                        .chapterNumber,
-                              );
-                            },
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                    label: const Text('Next'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: context.colors.primary,
-                      foregroundColor: context.colors.onPrimary,
+                Row(
+                  children: [
+                    Text(
+                      'Chapter ${_selectedIndex + 1} of ${widget.chapters.length}',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          minHeight: 4,
+                          value: progress,
+                          color: colors.primary,
+                          backgroundColor: colors.surfaceContainerHigh,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '${(progress * 100).round()}%',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            isFirst
+                                ? null
+                                : () => _goToChapter(_selectedIndex - 1),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text('Previous'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed:
+                            isLast
+                                ? null
+                                : () => _goToChapter(_selectedIndex + 1),
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                        label: const Text('Next'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colors.primary,
+                          foregroundColor: colors.onPrimary,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -603,47 +1244,100 @@ class _ChapterBookState extends State<_ChapterBook> {
   }
 }
 
+class _PagePill extends StatelessWidget {
+  const _PagePill({required this.label, required this.background});
+
+  final String label;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: colors.textSecondary,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
 class _ReaderState extends StatelessWidget {
   const _ReaderState({
     required this.icon,
     required this.title,
     required this.body,
+    this.actionLabel,
+    this.onAction,
   });
 
   final IconData icon;
   final String title;
   final String body;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(MizanSpacing.xxxl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: context.colors.primary, size: 48),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: context.colors.textPrimary,
-                fontFamily: MizanFonts.serif,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: colors.primary, size: 34),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              body,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: context.colors.textSecondary,
-                height: 1.45,
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontFamily: MizanFonts.serif,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                body,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  height: 1.45,
+                  fontSize: 13.5,
+                ),
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 18),
+                OutlinedButton.icon(
+                  onPressed: onAction,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(actionLabel!),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

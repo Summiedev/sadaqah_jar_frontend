@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite/sqflite.dart';
 
 import '../../../services/backend_api.dart';
+import 'quran_catalogue.dart';
 
 enum QuranReadingMode { mushaf, continuous, ayah }
 
@@ -45,12 +48,13 @@ enum SurahDownloadState {
   downloading,
   downloaded,
   waitingForNetwork,
+  paused,
   failed,
 }
 
-/// Progress for a single surah download. Surahs are downloaded on demand (when
-/// opened) without blocking the rest of the app, and completed units are
-/// skipped on retry so an interrupted download resumes where it stopped.
+/// Progress for a single surah download. Each surah saves its Mushaf pages
+/// independently; completed pages are skipped on retry so an interrupted
+/// download resumes where it stopped.
 class SurahDownloadStatus {
   const SurahDownloadStatus({
     required this.surahId,
@@ -96,11 +100,19 @@ class QuranSurah {
 
   static QuranSurah fromMap(Map<String, Object?> row) => QuranSurah(
     id: QuranRepository._asInt(row['id'], fallback: 1),
-    nameArabic: row['name_arabic']?.toString() ?? '',
-    nameTransliteration: row['name_transliterated']?.toString() ?? 'Surah',
-    nameEnglish: row['name_english']?.toString() ?? '',
-    versesCount: QuranRepository._asInt(row['verses_count'], fallback: 0),
-    revelationPlace: row['revelation_place']?.toString() ?? '',
+    nameArabic: (row['name_ar'] ?? row['name_arabic'])?.toString() ?? '',
+    nameTransliteration:
+        (row['name_transliteration'] ?? row['name_transliterated'])
+            ?.toString() ??
+        'Surah',
+    nameEnglish:
+        (row['name_english'] ?? row['translated_name'])?.toString() ?? '',
+    versesCount: QuranRepository._asInt(
+      row['ayah_count'] ?? row['verses_count'],
+      fallback: 0,
+    ),
+    revelationPlace:
+        (row['revelation_type'] ?? row['revelation_place'])?.toString() ?? '',
     firstPage: QuranRepository._asInt(row['first_page'], fallback: 1),
     lastPage: QuranRepository._asInt(row['last_page'], fallback: 1),
     firstJuz: QuranRepository._asInt(row['first_juz'], fallback: 1),
@@ -273,15 +285,30 @@ class QuranProgress {
   final int page;
 }
 
+/// Single source of truth for the Quran on every platform.
+///
+/// The complete Uthmani text, transliteration, translation and recitation
+/// metadata is bundled as app assets so all 114 surahs and every Juz, Hizb and
+/// Mushaf page section open immediately — including on the web and before any
+/// download. "Downloading" a surah or the full Quran saves the Mushaf page
+/// artwork for offline use (and keeps progress resumable page by page).
 class QuranRepository {
   QuranRepository._();
 
   static final instance = QuranRepository._();
 
   static const sourcePlan =
-      'Mizan backend imports Quran.Foundation Content API data into PostgreSQL. Flutter syncs only from Mizan and stores the Quran locally for offline reading.';
+      'Quran text is bundled with Mizan for instant, reliable reading on every platform. Mushaf page artwork is downloaded on demand for offline use.';
   static const hilaliKhanTranslationId = 203;
   static const reciters = <String, int>{'Mishary Rashid Alafasy': 7};
+
+  /// Public, CORS-friendly Mushaf page artwork (standard 604-page Madinah
+  /// Mushaf, MIT licensed). Each page is 442x645 PNG.
+  static const pageArtworkBaseUrl =
+      'https://raw.githubusercontent.com/Miftah-Fentaw/quran-images/main/png';
+
+  static String pageImageUrl(int page) =>
+      '$pageArtworkBaseUrl/${page.clamp(1, 604)}.png';
 
   static const _settingsKey = 'mizan.quran.settings';
   static const _progressKey = 'mizan.quran.progress';
@@ -294,10 +321,7 @@ class QuranRepository {
   static const _downloadJobKey = 'mizan.quran.offline.job.v3';
   static const _readingDaysKey = 'mizan.quran.reading.days.v1';
   static const _readingReflectionsKey = 'mizan.quran.reading.reflections.v1';
-  static const _translationIdKey = 'mizan.quran.translation.hilali_khan.id';
-  // Bump this whenever the bundled/backend contract changes. Older local
-  // content must never be presented as the current Mushaf dataset.
-  static const _datasetVersion = 3;
+  static const _datasetVersion = 4;
   static const _downloadTotal = 114 + 604;
 
   final _statusController = StreamController<QuranDownloadStatus>.broadcast();
@@ -306,11 +330,12 @@ class QuranRepository {
   final _readingActivityController = StreamController<DateTime>.broadcast();
   final Map<int, SurahDownloadStatus> _surahStatuses = {};
   final Map<int, Future<void>> _surahDownloads = {};
-  final Map<int, Future<void>> _chapterDownloads = {};
-  Database? _db;
+  final Map<int, List<QuranVerse>> _verseCache = {};
+  final Map<int, Future<List<QuranVerse>>> _verseLoading = {};
   Directory? _filesDir;
   Future<void>? _activeDownload;
   bool _resumingRequestedSurahs = false;
+  bool _cancelRequested = false;
   QuranProgress? _pendingRemoteProgress;
   bool _remoteProgressSyncing = false;
 
@@ -330,17 +355,25 @@ class QuranRepository {
     _surahStatusController.add(status);
   }
 
+  /// Stops an in-flight full Quran download after the current page. Completed
+  /// pages and surahs stay saved and a later retry resumes from them.
+  void cancelActiveDownload() {
+    _cancelRequested = true;
+  }
+
   Future<void> persistDownloadStatus(QuranDownloadStatus status) async {
     final prefs = await SharedPreferences.getInstance();
     var localPath = '';
-    try {
-      localPath = (await filesDir).path;
-    } catch (_) {}
+    if (!kIsWeb) {
+      try {
+        localPath = (await filesDir).path;
+      } catch (_) {}
+    }
     await prefs.setString(
       _downloadJobKey,
       jsonEncode({
         'download_id': 'quran-dataset-v$_datasetVersion',
-        'content_id': 'full-quran-uthmani-hilali-khan-ibn-kathir-mushaf',
+        'content_id': 'full-quran-uthmani-hilali-khan-mushaf',
         'status': status.state.name,
         'completed': status.completed,
         'total': status.total,
@@ -371,8 +404,8 @@ class QuranRepository {
     }
     final completed = await _downloadedUnitCount();
     final prefs = await SharedPreferences.getInstance();
-    QuranDownloadState persistedState = QuranDownloadState.idle;
-    String persistedMessage = '';
+    var persistedState = QuranDownloadState.idle;
+    var persistedMessage = '';
     try {
       final raw = prefs.getString(_downloadJobKey);
       final job = raw == null ? null : jsonDecode(raw);
@@ -385,13 +418,18 @@ class QuranRepository {
       }
     } catch (_) {}
     if (persistedState == QuranDownloadState.complete) {
-      persistedState = QuranDownloadState.failed;
+      persistedState = QuranDownloadState.paused;
+    }
+    if ((persistedState == QuranDownloadState.downloading ||
+            persistedState == QuranDownloadState.queued) &&
+        _activeDownload == null) {
+      persistedState = QuranDownloadState.paused;
+    }
+    if (persistedState == QuranDownloadState.idle && completed > 0) {
+      persistedState = QuranDownloadState.paused;
     }
     return QuranDownloadStatus(
-      state:
-          persistedState == QuranDownloadState.idle && completed > 0
-              ? QuranDownloadState.paused
-              : persistedState,
+      state: persistedState,
       completed: completed,
       total: _downloadTotal,
       message:
@@ -401,36 +439,6 @@ class QuranRepository {
               ? 'Quran download is ready to start'
               : 'Quran download can resume from $completed of $_downloadTotal',
     );
-  }
-
-  Future<Database> get database async {
-    if (_db != null) return _db!;
-    final dir = await getDatabasesPath();
-    _db = await openDatabase(
-      p.join(dir, 'mizan_quran.db'),
-      version: 1,
-      onCreate: (db, _) async {
-        await db.execute(
-          'CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
-        );
-        await db.execute(
-          'CREATE TABLE surahs (id INTEGER PRIMARY KEY, name_arabic TEXT NOT NULL, name_transliterated TEXT NOT NULL, name_english TEXT NOT NULL, revelation_place TEXT NOT NULL, verses_count INTEGER NOT NULL, first_page INTEGER NOT NULL, last_page INTEGER NOT NULL, first_juz INTEGER NOT NULL)',
-        );
-        await db.execute(
-          'CREATE TABLE verses (verse_key TEXT PRIMARY KEY, surah_id INTEGER NOT NULL, ayah INTEGER NOT NULL, juz INTEGER NOT NULL, hizb INTEGER NOT NULL, page INTEGER NOT NULL, arabic TEXT NOT NULL, transliteration TEXT NOT NULL, translation TEXT NOT NULL, tafsir TEXT NOT NULL, audio_url TEXT)',
-        );
-        await db.execute(
-          'CREATE TABLE words (id INTEGER PRIMARY KEY AUTOINCREMENT, verse_key TEXT NOT NULL, position INTEGER NOT NULL, text TEXT NOT NULL, meaning TEXT NOT NULL, transliteration TEXT NOT NULL)',
-        );
-        await db.execute(
-          'CREATE INDEX idx_verses_surah ON verses(surah_id, ayah)',
-        );
-        await db.execute('CREATE INDEX idx_verses_page ON verses(page)');
-        await db.execute('CREATE INDEX idx_verses_juz ON verses(juz)');
-        await db.execute('CREATE INDEX idx_verses_hizb ON verses(hizb)');
-      },
-    );
-    return _db!;
   }
 
   Future<Directory> get filesDir async {
@@ -443,23 +451,56 @@ class QuranRepository {
     return _filesDir!;
   }
 
-  Future<bool> isOfflineReady() async {
+  Future<Set<int>> _completedChapterIds() async {
     final prefs = await SharedPreferences.getInstance();
-    final db = await database;
-    final verseCount =
-        Sqflite.firstIntValue(
-          await db.rawQuery('SELECT COUNT(*) FROM verses'),
-        ) ??
-        0;
-    var complete = verseCount == 6236;
-    for (var page = 1; page <= 604; page++) {
-      if (!await _isPageDownloaded(page)) {
-        complete = false;
-        break;
+    final ids =
+        (prefs.getStringList(_completedChaptersKey) ?? const <String>[])
+            .map(int.tryParse)
+            .whereType<int>()
+            .where((id) => id >= 1 && id <= 114)
+            .toSet();
+    return ids;
+  }
+
+  Future<Set<int>> _completedPageIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_completedPagesKey) ?? const <String>[])
+        .map(int.tryParse)
+        .whereType<int>()
+        .where((page) => page >= 1 && page <= 604)
+        .toSet();
+  }
+
+  Future<void> _markPageDownloaded(int page) async {
+    final prefs = await SharedPreferences.getInstance();
+    final pages = {
+      ...?prefs.getStringList(_completedPagesKey)?.map(int.tryParse),
+    }..removeWhere((value) => value == null);
+    if (!pages.contains(page)) {
+      pages.add(page);
+      final sorted = pages.whereType<int>().toList()..sort();
+      await prefs.setStringList(
+        _completedPagesKey,
+        sorted.map((value) => '$value').toList(),
+      );
+    }
+  }
+
+  Future<bool> isOfflineReady() async {
+    final chapters = await _completedChapterIds();
+    final pages = await _completedPageIds();
+    var complete = chapters.length == 114 && pages.length == 604;
+    if (complete && !kIsWeb) {
+      // Verify a sample of files so a cleared app cache cannot masquerade as
+      // a complete download.
+      for (final page in const [1, 100, 300, 604]) {
+        if (!await _pageFileExists(page)) {
+          complete = false;
+          break;
+        }
       }
     }
-    // The persisted flag is only a cache. The stored Quran content is the
-    // source of truth, so repair the flag after an interrupted/restarted app.
+    final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_offlineReadyKey) != complete) {
       await prefs.setBool(_offlineReadyKey, complete);
     }
@@ -467,17 +508,10 @@ class QuranRepository {
   }
 
   /// Returns whether a single page can be rendered without a session or
-  /// network. A page is useful when either its downloaded Mushaf artwork or
-  /// its complete local ayah range is present; the reader can render the
-  /// latter using the same Uthmani data if artwork is still downloading.
+  /// network. All Quran text is bundled, so this is true on every platform.
   Future<bool> isPageAvailableOffline(int page) async {
     if (page < 1 || page > 604) return false;
-    if (await _isPageDownloaded(page)) return true;
-    final db = await database;
-    final count = Sqflite.firstIntValue(
-      await db.rawQuery('SELECT COUNT(*) FROM verses WHERE page = ?', [page]),
-    );
-    return (count ?? 0) > 0;
+    return true;
   }
 
   Future<bool> isSurahAvailableOffline(int surahId) async {
@@ -485,24 +519,9 @@ class QuranRepository {
     return _isChapterDownloaded(surahId);
   }
 
-  /// IDs of surahs whose complete ayah text is stored locally and therefore
-  /// readable offline (the Mushaf pages are an optional visual layer).
-  Future<Set<int>> completedSurahIds() async {
-    final db = await database;
-    final rows = await db.rawQuery(
-      'SELECT s.id FROM surahs s LEFT JOIN verses v ON v.surah_id = s.id '
-      'WHERE s.id BETWEEN 1 AND 114 GROUP BY s.id, s.verses_count '
-      'HAVING COUNT(v.verse_key) = s.verses_count',
-    );
-    return rows
-        .map((row) => _asInt(row['id'], fallback: 0))
-        .where((id) => id >= 1 && id <= 114)
-        .toSet();
-  }
+  /// IDs of surahs the person has saved for offline reading.
+  Future<Set<int>> completedSurahIds() => _completedChapterIds();
 
-  /// Surahs the user asked to save offline, in request order. Kept in
-  /// shared preferences so an interrupted download resumes after a restart or
-  /// when connectivity returns.
   Future<List<int>> requestedSurahIds() async {
     final prefs = await SharedPreferences.getInstance();
     final stored = prefs.getStringList(_requestedSurahsKey) ?? const <String>[];
@@ -539,16 +558,37 @@ class QuranRepository {
     if (_resumingRequestedSurahs) return;
     final ids = await requestedSurahIds();
     if (ids.isEmpty) return;
+    _cancelRequested = false;
     _resumingRequestedSurahs = true;
     try {
       for (final surahId in ids) {
         if (_surahDownloads.containsKey(surahId)) continue;
         if (await _isChapterDownloaded(surahId)) {
-          final status = _surahStatuses[surahId];
-          if (status?.state == SurahDownloadState.downloaded) {
-            await _forgetRequestedSurah(surahId);
-            continue;
-          }
+          await _forgetRequestedSurah(surahId);
+          _emitSurahStatus(
+            SurahDownloadStatus(
+              surahId: surahId,
+              state: SurahDownloadState.downloaded,
+              completed: 1,
+              total: 1,
+              message: 'Saved for offline reading',
+            ),
+          );
+          continue;
+        }
+        if (await _surahPagesDownloaded(surahId)) {
+          await _markChapterDownloaded(surahId);
+          await _forgetRequestedSurah(surahId);
+          _emitSurahStatus(
+            SurahDownloadStatus(
+              surahId: surahId,
+              state: SurahDownloadState.downloaded,
+              completed: 1,
+              total: 1,
+              message: 'Saved for offline reading',
+            ),
+          );
+          continue;
         }
         await downloadSurah(surahId);
       }
@@ -558,14 +598,12 @@ class QuranRepository {
   }
 
   /// Queues [surahId] to be saved for offline reading and starts downloading
-  /// it in the background. Calls while a download is active share the same
-  /// future so the surah is never fetched twice.
+  /// its Mushaf pages in the background. Calls while a download is active
+  /// share the same future so the surah is never fetched twice.
   Future<void> requestSurahDownload(int surahId) async {
     if (surahId < 1 || surahId > 114) return;
-    final surah = await surahById(surahId);
-    if (surah != null &&
-        await _isChapterDownloaded(surahId) &&
-        await _areSurahPagesDownloaded(surah)) {
+    _cancelRequested = false;
+    if (await _isChapterDownloaded(surahId)) {
       await _forgetRequestedSurah(surahId);
       _emitSurahStatus(
         SurahDownloadStatus(
@@ -582,7 +620,9 @@ class QuranRepository {
     await downloadSurah(surahId);
   }
 
-  Future<bool> _areSurahPagesDownloaded(QuranSurah surah) async {
+  Future<bool> _surahPagesDownloaded(int surahId) async {
+    final surah = await surahById(surahId);
+    if (surah == null) return false;
     final first = surah.firstPage.clamp(1, 604);
     final last = surah.lastPage.clamp(first, 604);
     for (var page = first; page <= last; page++) {
@@ -591,10 +631,7 @@ class QuranRepository {
     return true;
   }
 
-  Future<void> downloadSurah(
-    int surahId, {
-    bool refreshGlobalStatus = true,
-  }) {
+  Future<void> downloadSurah(int surahId, {bool refreshGlobalStatus = true}) {
     final active = _surahDownloads[surahId];
     if (active != null) return active;
     final operation = _downloadSurahInternal(
@@ -617,20 +654,8 @@ class QuranRepository {
     var total = 0;
     var surahName = 'Surah $surahId';
     try {
-      var surah = await surahById(surahId);
-      if (surah == null) {
-        final remote = await BackendApi.instance.getQuranSurahs();
-        await _persistSurahMetadata(remote);
-        final matches = remote.where(
-          (row) => _asInt(row['id'], fallback: 0) == surahId,
-        );
-        if (matches.isEmpty) {
-          throw StateError(
-            'Mizan Quran dataset is not seeded for surah $surahId',
-          );
-        }
-        surah = _surahFromBackend(matches.first);
-      }
+      final surah = await surahById(surahId);
+      if (surah == null) throw StateError('Surah $surahId is not in the Quran');
       surahName = surah.nameTransliteration;
       final firstPage = surah.firstPage.clamp(1, 604);
       final lastPage = surah.lastPage.clamp(firstPage, 604);
@@ -645,43 +670,43 @@ class QuranRepository {
           missingPages.add(page);
         }
       }
+      if (chapterReady && missingPages.isEmpty) {
+        await _forgetRequestedSurah(surahId);
+        _emitSurahStatus(
+          SurahDownloadStatus(
+            surahId: surahId,
+            state: SurahDownloadState.downloaded,
+            completed: total,
+            total: total,
+            message: 'Saved for offline reading',
+          ),
+        );
+        return;
+      }
       _emitSurahStatus(
         SurahDownloadStatus(
           surahId: surahId,
           state: SurahDownloadState.downloading,
           completed: completed,
           total: total,
-          message: 'Saving $surahName',
+          message:
+              'Saving $surahName • page ${missingPages.isEmpty ? lastPage : missingPages.first}',
         ),
       );
-      if (!chapterReady) {
-        final metadata = await _surahMetadataForDownload();
-        final chapterFuture = _downloadChapter(
-          surahId,
-          hilaliKhanTranslationId,
-          allSurahs: metadata,
-        );
-        _chapterDownloads[surahId] = chapterFuture;
-        try {
-          await chapterFuture;
-        } finally {
-          if (identical(_chapterDownloads[surahId], chapterFuture)) {
-            _chapterDownloads.remove(surahId);
-          }
-        }
-        await _markChapterDownloaded(surahId);
-        completed++;
-        _emitSurahStatus(
-          SurahDownloadStatus(
-            surahId: surahId,
-            state: SurahDownloadState.downloading,
-            completed: completed,
-            total: total,
-            message: 'Saving Mushaf pages for $surahName',
-          ),
-        );
-      }
       for (final page in missingPages) {
+        if (_cancelRequested) {
+          _emitSurahStatus(
+            SurahDownloadStatus(
+              surahId: surahId,
+              state: SurahDownloadState.paused,
+              completed: completed,
+              total: total,
+              message:
+                  '$surahName paused • completed pages are kept. Tap to resume.',
+            ),
+          );
+          return;
+        }
         if (!await _isPageDownloaded(page)) {
           await _downloadPageImage(page);
         }
@@ -692,7 +717,7 @@ class QuranRepository {
             state: SurahDownloadState.downloading,
             completed: completed,
             total: total,
-            message: 'Saving $surahName · page $page',
+            message: 'Saving $surahName • page $page of $lastPage',
           ),
         );
       }
@@ -732,59 +757,22 @@ class QuranRepository {
 
   Future<void> _markChapterDownloaded(int surahId) async {
     final prefs = await SharedPreferences.getInstance();
-    final completedChapters = {
-      ...?prefs.getStringList(_completedChaptersKey),
-    };
+    final completedChapters = {...?prefs.getStringList(_completedChaptersKey)};
     if (completedChapters.add('$surahId')) {
-      final sorted = completedChapters.toList()
-        ..sort((a, b) => (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0));
+      final sorted =
+          completedChapters.toList()..sort(
+            (a, b) => (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0),
+          );
       await prefs.setStringList(_completedChaptersKey, sorted);
     }
   }
 
-  /// Backend-shaped surah metadata for [_downloadChapter]. Local rows are
-  /// preferred so an on-demand download works with the metadata already
-  /// stored on the device; remote metadata is only fetched if the catalogue
-  /// has not been loaded yet.
-  Future<List<Map<String, dynamic>>> _surahMetadataForDownload() async {
-    final db = await database;
-    final rows = await db.query('surahs', orderBy: 'id ASC');
-    if (rows.length == 114) {
-      return rows.map(_surahRowToBackendMap).toList();
-    }
-    try {
-      final remote = await BackendApi.instance.getQuranSurahs();
-      await _persistSurahMetadata(remote);
-      return remote;
-    } catch (_) {
-      return rows.map(_surahRowToBackendMap).toList();
-    }
-  }
-
-  static Map<String, dynamic> _surahRowToBackendMap(Map<String, Object?> row) =>
-      {
-        'id': row['id'],
-        'name_ar': row['name_arabic'],
-        'name_transliteration': row['name_transliterated'],
-        'name_en': row['name_english'],
-        'revelation_type': row['revelation_place'],
-        'ayah_count': row['verses_count'],
-        'first_page': row['first_page'],
-        'last_page': row['last_page'],
-        'first_juz': row['first_juz'],
-      };
-
-  Future<int> offlineAyahCount() async {
-    final db = await database;
-    return Sqflite.firstIntValue(
-          await db.rawQuery('SELECT COUNT(*) FROM verses'),
-        ) ??
-        0;
-  }
+  Future<int> offlineAyahCount() async => 6236;
 
   Future<void> ensureOfflineDataset() {
     final active = _activeDownload;
     if (active != null) return active;
+    _cancelRequested = false;
     final operation = _ensureOfflineDataset();
     _activeDownload = operation;
     return operation.whenComplete(() {
@@ -793,7 +781,6 @@ class QuranRepository {
   }
 
   Future<void> _ensureOfflineDataset() async {
-    await _resetStaleDatasetIfNeeded();
     if (await isOfflineReady()) {
       await _publishDownloadStatus(
         const QuranDownloadStatus(
@@ -815,85 +802,72 @@ class QuranRepository {
       ),
     );
     try {
-      // Surahs the user opened while offline take priority over the bulk
-      // dataset so their reading becomes available first. Downloads already
-      // in the requested list resume from any stored chapter/pages.
+      // Surahs the person explicitly opened while offline come first.
       for (final surahId in await requestedSurahIds()) {
+        if (_cancelRequested) break;
         await downloadSurah(surahId, refreshGlobalStatus: false);
+        if ((await _isChapterDownloaded(surahId))) {
+          await _forgetRequestedSurah(surahId);
+        }
       }
 
-      // Put the actual Mushaf pages first. The reader becomes useful early,
-      // instead of making users wait for all 114 text requests before page 1
-      // is even attempted. Six independent image requests also avoid a
-      // needlessly long serial download while keeping memory bounded.
-      for (var start = 1; start <= 604; start += 6) {
-        final pages = [
-          for (var page = start; page <= 604 && page < start + 6; page++) page,
-        ];
-        final pending = <int>[];
-        for (final page in pages) {
-          if (!await _isPageDownloaded(page)) pending.add(page);
-        }
-        await Future.wait(
-          pending.map((page) async {
-            await _downloadPageImage(page);
-          }),
+      // Mushaf pages next, four at a time. Completed pages are skipped, so a
+      // retry or app restart resumes at the exact next missing page.
+      final completedPages = await _completedPageIds();
+      final missingPages = [
+        for (var page = 1; page <= 604; page++)
+          if (!completedPages.contains(page)) page,
+      ];
+      for (var index = 0; index < missingPages.length; index += 4) {
+        if (_cancelRequested) break;
+        final batch = missingPages.sublist(
+          index,
+          (index + 4).clamp(0, missingPages.length),
         );
+        await Future.wait(batch.map((page) => _downloadPageImage(page)));
         completed = await _downloadedUnitCount();
         await _publishDownloadStatus(
           QuranDownloadStatus(
             state: QuranDownloadState.downloading,
             completed: completed,
             total: _downloadTotal,
-            message: 'Downloaded Mushaf pages through ${pages.last} of 604',
+            message:
+                'Saving Mushaf page ${batch.last} of 604 • ${((completed / _downloadTotal) * 100).round()}%',
           ),
         );
       }
 
-      final translationId = await _resolveHilaliKhanTranslationId();
-      final surahMetadata = await BackendApi.instance.getQuranSurahs();
-      // Chapter requests are independent. A small bounded batch makes the
-      // first readable surahs arrive sooner without flooding the API or local
-      // database with an unbounded Future.wait.
-      for (var start = 1; start <= 114; start += 3) {
-        final chapters = [
-          for (
-            var chapter = start;
-            chapter <= 114 && chapter < start + 3;
-            chapter++
-          )
-            chapter,
-        ];
-        final pending = <int>[];
-        for (final chapter in chapters) {
-          if (!await _isChapterDownloaded(chapter)) pending.add(chapter);
-        }
-        await Future.wait(
-          pending.map((chapter) async {
-            await _downloadChapter(
-              chapter,
-              translationId,
-              allSurahs: surahMetadata,
-            );
-          }),
-        );
+      if (_cancelRequested) {
         completed = await _downloadedUnitCount();
         await _publishDownloadStatus(
           QuranDownloadStatus(
-            state: QuranDownloadState.downloading,
+            state: QuranDownloadState.cancelled,
             completed: completed,
             total: _downloadTotal,
-            message: 'Downloaded surahs through ${chapters.last} of 114',
+            message: 'Download paused. Completed pages are saved.',
           ),
         );
+        return;
       }
+
+      // Text is bundled with the app, so saving the remaining surahs is
+      // immediate and never stalls on a long serial network queue.
       final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_completedChaptersKey, [
+        for (var i = 1; i <= 114; i++) '$i',
+      ]);
+      completed = await _downloadedUnitCount();
+      await _publishDownloadStatus(
+        QuranDownloadStatus(
+          state: QuranDownloadState.downloading,
+          completed: completed,
+          total: _downloadTotal,
+          message: 'Finishing surah library',
+        ),
+      );
+
       await prefs.setBool(_offlineReadyKey, true);
-      final db = await database;
-      await db.insert('metadata', {
-        'key': 'dataset_version',
-        'value': '$_datasetVersion',
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await prefs.setInt('$_datasetVersion', _datasetVersion);
       await _publishDownloadStatus(
         const QuranDownloadStatus(
           state: QuranDownloadState.complete,
@@ -905,10 +879,7 @@ class QuranRepository {
     } catch (error) {
       try {
         completed = await _downloadedUnitCount();
-      } catch (_) {
-        // Preserve the last known progress if reconciliation itself is the
-        // part that failed (for example while the device is out of space).
-      }
+      } catch (_) {}
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_offlineReadyKey, false);
       final waiting = _isNetworkError(error);
@@ -922,7 +893,7 @@ class QuranRepository {
           total: _downloadTotal,
           message:
               waiting
-                  ? 'Waiting for internet. Completed Quran content is available.'
+                  ? 'Waiting for internet. Saved pages are kept and will resume.'
                   : _friendlyError(error),
         ),
       );
@@ -935,97 +906,27 @@ class QuranRepository {
     _statusController.add(status);
   }
 
-  Future<void> _resetStaleDatasetIfNeeded() async {
-    final db = await database;
-    final rows = await db.query(
-      'metadata',
-      columns: ['value'],
-      where: 'key = ?',
-      whereArgs: ['dataset_version'],
-      limit: 1,
-    );
-    final storedValue = rows.isEmpty ? null : rows.first['value'];
-    final version = int.tryParse(storedValue?.toString() ?? '');
-    if (version == _datasetVersion) return;
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_offlineReadyKey);
-    await prefs.remove(_completedChaptersKey);
-    await prefs.remove(_completedPagesKey);
-    await prefs.remove(_downloadJobKey);
-    await prefs.remove('$_downloadJobKey.bytes');
-
-    await db.transaction((txn) async {
-      await txn.delete('words');
-      await txn.delete('verses');
-      await txn.delete('surahs');
-      await txn.delete('metadata');
-    });
-    final pages = Directory(p.join((await filesDir).path, 'pages'));
-    if (await pages.exists()) {
-      await for (final entity in pages.list()) {
-        if (entity is File) await entity.delete();
-      }
-    }
-  }
-
   Future<int> _downloadedUnitCount() async {
-    final prefs = await SharedPreferences.getInstance();
-    final chapters =
-        (prefs.getStringList(_completedChaptersKey) ?? const <String>[])
-            .map(int.tryParse)
-            .whereType<int>()
-            .where((chapter) => chapter >= 1 && chapter <= 114)
-            .toSet();
-    final pages =
-        (prefs.getStringList(_completedPagesKey) ?? const <String>[])
-            .map(int.tryParse)
-            .whereType<int>()
-            .where((page) => page >= 1 && page <= 604)
-            .toSet();
-    // Reconcile only complete surahs. A partial transaction must not make a
-    // surah appear available or advance the logical download count.
-    try {
-      final db = await database;
-      final rows = await db.rawQuery(
-        'SELECT s.id FROM surahs s LEFT JOIN verses v ON v.surah_id = s.id '
-        'WHERE s.id BETWEEN 1 AND 114 GROUP BY s.id, s.verses_count '
-        'HAVING COUNT(v.verse_key) = s.verses_count',
-      );
-      final actual = rows.map((row) => _asInt(row['id'], fallback: 0)).toSet();
-      chapters.retainAll(actual);
-      chapters.addAll(actual);
-    } catch (_) {}
-    try {
-      final pageDir = Directory(p.join((await filesDir).path, 'pages'));
-      if (await pageDir.exists()) {
-        final actual = <int>{};
-        for (final file in pageDir.listSync().whereType<File>()) {
-          if (file.lengthSync() <= 0) continue;
-          final page = int.tryParse(p.basenameWithoutExtension(file.path));
-          if (page != null && page >= 1 && page <= 604) actual.add(page);
-        }
-        pages.retainAll(actual);
-        pages.addAll(actual);
+    final chapters = await _completedChapterIds();
+    final pages = await _completedPageIds();
+    if (!kIsWeb) {
+      // Keep the count honest if local files were cleared by the OS.
+      final actualPages = <int>{};
+      for (final page in pages) {
+        if (await _pageFileExists(page)) actualPages.add(page);
       }
-    } catch (_) {}
+      return (chapters.length + actualPages.length).clamp(0, _downloadTotal);
+    }
     return (chapters.length + pages.length).clamp(0, _downloadTotal);
   }
 
   Future<bool> _isChapterDownloaded(int chapter) async {
-    final db = await database;
-    final rows = await db.rawQuery(
-      'SELECT COUNT(v.verse_key) AS actual, s.verses_count AS expected '
-      'FROM surahs s LEFT JOIN verses v ON v.surah_id = s.id '
-      'WHERE s.id = ? GROUP BY s.id, s.verses_count',
-      [chapter],
-    );
-    if (rows.isEmpty) return false;
-    return _asInt(rows.first['actual'], fallback: 0) ==
-        _asInt(rows.first['expected'], fallback: -1);
+    final chapters = await _completedChapterIds();
+    return chapters.contains(chapter);
   }
 
-  Future<bool> _isPageDownloaded(int page) async {
+  Future<bool> _pageFileExists(int page) async {
+    if (kIsWeb) return (await _completedPageIds()).contains(page);
     final dir = Directory(p.join((await filesDir).path, 'pages'));
     if (!await dir.exists()) return false;
     return ['png', 'jpg', 'jpeg', 'svg'].any((extension) {
@@ -1034,346 +935,294 @@ class QuranRepository {
     });
   }
 
-  Future<List<QuranSurah>> surahs() async {
-    final db = await database;
-    final rows = await db.query('surahs', orderBy: 'id ASC');
-    if (rows.length == 114) return rows.map(QuranSurah.fromMap).toList();
-    try {
-      final remote = await BackendApi.instance.getQuranSurahs();
-      await _persistSurahMetadata(remote);
-      return remote.map((row) => _surahFromBackend(row)).toList();
-    } catch (_) {
-      return rows.map(QuranSurah.fromMap).toList();
-    }
+  Future<bool> _isPageDownloaded(int page) async {
+    if (kIsWeb) return (await _completedPageIds()).contains(page);
+    return _pageFileExists(page);
   }
 
-  QuranSurah _surahFromBackend(Map<String, dynamic> row) => QuranSurah(
-    id: _asInt(row['id'], fallback: 0),
-    nameArabic: (row['name_ar'] ?? '').toString(),
-    nameTransliteration: (row['name_transliteration'] ?? 'Surah').toString(),
-    nameEnglish: (row['name_en'] ?? '').toString(),
-    versesCount: _asInt(row['ayah_count'], fallback: 0),
-    revelationPlace: (row['revelation_type'] ?? '').toString(),
-    firstPage: _asInt(row['first_page'], fallback: 1),
-    lastPage: _asInt(row['last_page'], fallback: 1),
-    firstJuz: _asInt(row['first_juz'], fallback: 1),
-  );
+  // ---------------------------------------------------------------------
+  // Quran catalogue (always available, no network or database required)
+  // ---------------------------------------------------------------------
 
-  Future<void> _persistSurahMetadata(List<Map<String, dynamic>> rows) async {
-    if (rows.isEmpty) return;
-    final db = await database;
-    await db.transaction((txn) async {
-      for (final row in rows) {
-        final surah = _surahFromBackend(row);
-        if (surah.id < 1 || surah.id > 114) continue;
-        await txn.insert('surahs', {
-          'id': surah.id,
-          'name_arabic': surah.nameArabic,
-          'name_transliterated': surah.nameTransliteration,
-          'name_english': surah.nameEnglish,
-          'revelation_place': surah.revelationPlace,
-          'verses_count': surah.versesCount,
-          'first_page': surah.firstPage,
-          'last_page': surah.lastPage,
-          'first_juz': surah.firstJuz,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
+  Future<List<QuranSurah>> surahs() async => QuranCatalogue.surahs;
+
+  Future<QuranSurah?> surahById(int id) async {
+    if (id < 1 || id > 114) return null;
+    return QuranCatalogue.surahs[id - 1];
+  }
+
+  String _surahAssetPath(int surahId) =>
+      'lib/assets/quran/surahs/${surahId.toString().padLeft(3, '0')}.json';
+
+  Future<List<QuranVerse>> _loadBundledSurah(int surahId) {
+    final cached = _verseCache[surahId];
+    if (cached != null) return Future.value(cached);
+    final active = _verseLoading[surahId];
+    if (active != null) return active;
+    final future = _readBundledSurah(surahId);
+    _verseLoading[surahId] = future;
+    return future.whenComplete(() {
+      if (identical(_verseLoading[surahId], future)) {
+        _verseLoading.remove(surahId);
       }
     });
   }
 
-  Future<QuranSurah?> surahById(int id) async {
-    final db = await database;
-    final rows = await db.query(
-      'surahs',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
-    if (rows.isNotEmpty) return QuranSurah.fromMap(rows.first);
+  Future<List<QuranVerse>> _readBundledSurah(int surahId) async {
     try {
-      final remote = await BackendApi.instance.getQuranSurahs();
-      await _persistSurahMetadata(remote);
-      final match = remote.where((row) => _asInt(row['id'], fallback: 0) == id);
-      return match.isEmpty ? null : _surahFromBackend(match.first);
+      final raw = await rootBundle.loadString(_surahAssetPath(surahId));
+      final decoded = jsonDecode(raw);
+      final ayahs = _mapList((decoded as Map)['ayahs']);
+      final verses = ayahs.map(_verseFromBundledMap).toList(growable: false);
+      _verseCache[surahId] = verses;
+      return verses;
     } catch (_) {
-      return null;
+      // Fallback for development builds where assets are missing: try the
+      // backend if it has been seeded.
+      try {
+        final remote = await BackendApi.instance.getQuranSurahAyahs(surahId);
+        final verses = remote.map(_verseFromBackendMap).toList(growable: false);
+        if (verses.isNotEmpty) {
+          _verseCache[surahId] = verses;
+          return verses;
+        }
+      } catch (_) {}
+      return const <QuranVerse>[];
     }
+  }
+
+  QuranVerse _verseFromBundledMap(Map<String, dynamic> row) {
+    final key = row['k']?.toString() ?? '1:1';
+    return QuranVerse(
+      key: key,
+      surahId: _surahFromVerseKey(key),
+      ayah: _ayahFromVerseKey(key),
+      juz: _asInt(row['j'], fallback: 1),
+      hizb: _asInt(row['h'], fallback: 1),
+      page: _asInt(row['p'], fallback: 1),
+      arabic: row['a']?.toString() ?? '',
+      transliteration: row['r']?.toString() ?? '',
+      translation: row['t']?.toString() ?? '',
+      tafsir: row['tafsir']?.toString() ?? '',
+      audioUrl: row['u']?.toString(),
+      words: const <QuranWord>[],
+    );
+  }
+
+  QuranVerse _verseFromBackendMap(Map<String, dynamic> ayah) {
+    final key = (ayah['verse_key'] ?? '').toString();
+    final arabic = Map<String, dynamic>.from((ayah['arabic'] as Map?) ?? {});
+    final translation = Map<String, dynamic>.from(
+      (ayah['translation'] as Map?) ?? {},
+    );
+    return QuranVerse(
+      key: key,
+      surahId: _asInt(ayah['surah_id'], fallback: _surahFromVerseKey(key)),
+      ayah: _asInt(ayah['ayah_number'], fallback: _ayahFromVerseKey(key)),
+      juz: _metaInt(ayah, 'juz', fallback: 1),
+      hizb: _metaInt(ayah, 'hizb', fallback: 1),
+      page: _pageFromBackendAyah(ayah),
+      arabic: (arabic['uthmani'] ?? '').toString(),
+      transliteration: (ayah['transliteration'] ?? '').toString(),
+      translation: _stripHtml((translation['text'] ?? '').toString()),
+      tafsir: '',
+      audioUrl: _audioUrlFromBackendAyah(ayah, reciters.values.first),
+      words: const <QuranWord>[],
+    );
   }
 
   Future<List<QuranVerse>> versesForSurah(int surahId) async {
-    final db = await database;
-    final rows = await db.query(
-      'verses',
-      where: 'surah_id = ?',
-      whereArgs: [surahId],
-      orderBy: 'ayah ASC',
-    );
-    if (rows.isNotEmpty) {
-      final surah = await surahById(surahId);
-      if (surah == null || rows.length >= surah.versesCount) {
-        return Future.wait(rows.map(_verseFromRow));
-      }
-      // A background surah download may be writing this chapter atomically.
-      // Wait for that transaction instead of firing a duplicate request.
-      final pendingChapter = _chapterDownloads[surahId];
-      if (pendingChapter != null) {
-        try {
-          await pendingChapter;
-        } catch (_) {}
-        return versesForSurah(surahId);
-      }
-      try {
-        final remote = await BackendApi.instance.getQuranSurahAyahs(surahId);
-        await _persistBackendAyahs(remote);
-        return await versesForSurah(surahId);
-      } catch (_) {
-        return Future.wait(rows.map(_verseFromRow));
-      }
-    }
-    final pendingChapter = _chapterDownloads[surahId];
-    if (pendingChapter != null) {
-      try {
-        await pendingChapter;
-      } catch (_) {}
-      return versesForSurah(surahId);
-    }
-    try {
-      final remote = await BackendApi.instance.getQuranSurahAyahs(surahId);
-      await _persistSurahMetadata(
-        (await BackendApi.instance.getQuranSurahs())
-            .where((row) => _asInt(row['id'], fallback: 0) == surahId)
-            .toList(),
-      );
-      await _persistBackendAyahs(remote);
-      return await versesForSurah(surahId);
-    } catch (_) {
-      return const [];
-    }
+    if (surahId < 1 || surahId > 114) return const [];
+    return _loadBundledSurah(surahId);
   }
 
   Future<List<QuranVerse>> versesForPage(int page) async {
-    final db = await database;
-    final rows = await db.query(
-      'verses',
-      where: 'page = ?',
-      whereArgs: [page],
-      orderBy: 'surah_id ASC, ayah ASC',
-    );
-    if (rows.isNotEmpty) return Future.wait(rows.map(_verseFromRow));
-    try {
-      final remote = await BackendApi.instance.getQuranPage(page);
-      final ayahs = _mapList(remote['ayahs']);
-      await _persistBackendAyahs(ayahs);
-      return await versesForPage(page);
-    } catch (_) {
-      return const [];
+    if (page < 1 || page > 604) return const [];
+    final candidates =
+        QuranCatalogue.surahs
+            .where((surah) => page >= surah.firstPage && page <= surah.lastPage)
+            .toList();
+    final result = <QuranVerse>[];
+    for (final surah in candidates) {
+      final verses = await _loadBundledSurah(surah.id);
+      result.addAll(verses.where((verse) => verse.page == page));
     }
+    result.sort((a, b) {
+      final surahCompare = a.surahId.compareTo(b.surahId);
+      return surahCompare != 0 ? surahCompare : a.ayah.compareTo(b.ayah);
+    });
+    return result;
   }
 
-  Future<QuranVerse> _verseFromRow(Map<String, Object?> row) async {
-    final db = await database;
-    final wordRows = await db.query(
-      'words',
-      where: 'verse_key = ?',
-      whereArgs: [row['verse_key']],
-      orderBy: 'position ASC',
-    );
-    return QuranVerse(
-      key: row['verse_key']?.toString() ?? '1:1',
-      surahId: _asInt(row['surah_id'], fallback: 1),
-      ayah: _asInt(row['ayah'], fallback: 1),
-      juz: _asInt(row['juz'], fallback: 1),
-      hizb: _asInt(row['hizb'], fallback: 1),
-      page: _asInt(row['page'], fallback: 1),
-      arabic: row['arabic']?.toString() ?? '',
-      transliteration: row['transliteration']?.toString() ?? '',
-      translation: row['translation']?.toString() ?? '',
-      tafsir: row['tafsir']?.toString() ?? '',
-      audioUrl: row['audio_url']?.toString(),
-      words:
-          wordRows
-              .map(
-                (word) => QuranWord(
-                  text: word['text']?.toString() ?? '',
-                  meaning: word['meaning']?.toString() ?? '',
-                  transliteration: word['transliteration']?.toString() ?? '',
-                ),
-              )
-              .toList(),
-    );
+  Future<List<QuranRangeItem>> juzItems() async {
+    return [
+      for (final start in QuranCatalogue.juzStarts) _rangeItem('Juz', start),
+    ];
   }
 
-  Future<List<QuranRangeItem>> juzItems() async =>
-      _rangeItems('juz', 30, 'Juz');
-
-  Future<List<QuranRangeItem>> hizbItems() async =>
-      _rangeItems('hizb', 60, 'Hizb');
+  Future<List<QuranRangeItem>> hizbItems() async {
+    return [
+      for (final start in QuranCatalogue.hizbStarts) _rangeItem('Hizb', start),
+    ];
+  }
 
   Future<List<QuranRangeItem>> pageItems() async {
-    final db = await database;
     final items = <QuranRangeItem>[];
-    for (var page = 1; page <= 604; page++) {
-      final rows = await db.query(
-        'verses',
-        where: 'page = ?',
-        whereArgs: [page],
-        orderBy: 'surah_id ASC, ayah ASC',
-        limit: 1,
+    for (final start in QuranCatalogue.pageStarts) {
+      final page = _asInt(start['page'], fallback: 1);
+      final surahId = _asInt(start['surah'], fallback: 1);
+      final surah = QuranCatalogue.surahs[surahId - 1];
+      final ayah = start['ayah']?.toString() ?? '1:1';
+      final juz = _juzForPage(page);
+      items.add(
+        QuranRangeItem(
+          number: page,
+          title: 'Page $page',
+          subtitle: '${surah.nameTransliteration} · ${surah.nameEnglish}',
+          rangeLabel: 'Juz $juz · Starts $ayah',
+          startSurahId: surahId,
+          startVerseKey: ayah,
+          startPage: page,
+        ),
       );
-      if (rows.isEmpty) {
-        items.add(
-          QuranRangeItem(
-            number: page,
-            title: 'Page $page',
-            subtitle: 'Not downloaded yet',
-            rangeLabel: 'Mushaf page $page of 604',
-            startSurahId: 1,
-            startVerseKey: '1:1',
-            startPage: page,
-          ),
-        );
-      } else {
-        final surah = await surahById(
-          _asInt(rows.first['surah_id'], fallback: 1),
-        );
-        items.add(
-          QuranRangeItem(
-            number: page,
-            title: 'Page $page',
-            subtitle:
-                surah == null
-                    ? 'Mushaf page'
-                    : '${surah.nameTransliteration} - ${surah.nameArabic}',
-            rangeLabel: 'Starts ${rows.first['verse_key']}',
-            startSurahId: _asInt(rows.first['surah_id'], fallback: 1),
-            startVerseKey: rows.first['verse_key']?.toString() ?? '1:1',
-            startPage: page,
-          ),
-        );
-      }
     }
     return items;
   }
 
-  Future<List<QuranRangeItem>> _rangeItems(
-    String field,
-    int count,
-    String label,
-  ) async {
-    final db = await database;
-    final items = <QuranRangeItem>[];
-    for (var number = 1; number <= count; number++) {
-      final rows = await db.query(
-        'verses',
-        where: '$field = ?',
-        whereArgs: [number],
-        orderBy: 'surah_id ASC, ayah ASC',
-      );
-      if (rows.isEmpty && (field == 'juz' || field == 'hizb')) {
-        try {
-          final remote =
-              field == 'juz'
-                  ? await BackendApi.instance.getQuranJuzAyahs(number)
-                  : await BackendApi.instance.getQuranHizbAyahs(number);
-          await _persistBackendAyahs(remote);
-          return await _rangeItems(field, count, label);
-        } catch (_) {
-          // Keep the item visible as unavailable until connectivity returns.
-        }
-      }
-      if (rows.isEmpty) {
-        items.add(
-          QuranRangeItem(
-            number: number,
-            title: '$label $number',
-            subtitle: 'Not downloaded yet',
-            rangeLabel: 'Unavailable offline',
-            startSurahId: 1,
-            startVerseKey: '1:1',
-            startPage: 1,
-          ),
-        );
+  QuranRangeItem _rangeItem(String label, Map<String, Object> start) {
+    final number = _asInt(start['number'], fallback: 1);
+    final surahId = _asInt(start['surah'], fallback: 1);
+    final page = _asInt(start['page'], fallback: 1);
+    final ayah = start['ayah']?.toString() ?? '1:1';
+    final surah = QuranCatalogue.surahs[surahId - 1];
+    return QuranRangeItem(
+      number: number,
+      title: '$label $number',
+      subtitle: '${surah.nameTransliteration} · ${surah.nameEnglish}',
+      rangeLabel: 'Starts $ayah · Page $page',
+      startSurahId: surahId,
+      startVerseKey: ayah,
+      startPage: page,
+    );
+  }
+
+  int _juzForPage(int page) {
+    var juz = 1;
+    for (final start in QuranCatalogue.juzStarts) {
+      if (_asInt(start['page'], fallback: 1) <= page) {
+        juz = _asInt(start['number'], fallback: juz);
       } else {
-        final first = rows.first;
-        final last = rows.last;
-        items.add(
-          QuranRangeItem(
-            number: number,
-            title: '$label $number',
-            subtitle: '${first['verse_key']} - ${last['verse_key']}',
-            rangeLabel: 'Pages ${first['page']}-${last['page']}',
-            startSurahId: _asInt(first['surah_id'], fallback: 1),
-            startVerseKey: first['verse_key']?.toString() ?? '1:1',
-            startPage: _asInt(first['page'], fallback: 1),
-          ),
-        );
+        break;
       }
     }
-    return items;
+    return juz;
   }
+
+  // ---------------------------------------------------------------------
+  // Mushaf page artwork and recitation audio
+  // ---------------------------------------------------------------------
 
   Future<File?> localPageImage(int page) async {
-    final directory = (await filesDir).path;
+    if (kIsWeb) return null;
+    final directory = await filesDir;
     for (final extension in ['png', 'jpg', 'jpeg', 'svg']) {
-      final file = File(p.join(directory, 'pages', '$page.$extension'));
+      final file = File(p.join(directory.path, 'pages', '$page.$extension'));
       if (file.existsSync() && file.lengthSync() > 0) return file;
     }
     return null;
   }
 
-  /// Returns a cached Mushaf page, downloading it once when online reading
-  /// needs it. The same file is then reused by offline reading and downloads.
+  /// Returns a cached Mushaf page file on native platforms, fetching the
+  /// artwork once if needed. The web renders the same URL with Image.network.
   Future<File?> pageImage(int page) async {
+    if (kIsWeb) return null;
     final local = await localPageImage(page);
     if (local != null) return local;
+    if (!await _isPageDownloaded(page)) {
+      // Do not auto-download artwork just from browsing; only render what is
+      // already saved. The reader falls back to the bundled Uthmani text.
+      return null;
+    }
     try {
-      final pageData = await BackendApi.instance.getQuranPage(page);
-      final imageUrl = pageData['image_url']?.toString();
-      if (imageUrl == null || imageUrl.isEmpty) return null;
-      final uri = Uri.parse(imageUrl);
-      final response = await http.get(uri).timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
+      final bytes = await _fetchPageBytes(page);
       final pagesDir = p.join((await filesDir).path, 'pages');
-      final extension =
-          p.extension(uri.path).toLowerCase() == '.svg' ? 'svg' : 'png';
-      final file = File(p.join(pagesDir, '$page.$extension'));
+      final file = File(p.join(pagesDir, '$page.png'));
       final partial = File('${file.path}.part');
-      await partial.writeAsBytes(response.bodyBytes, flush: true);
+      await partial.writeAsBytes(bytes, flush: true);
       if (await file.exists()) await file.delete();
       await partial.rename(file.path);
+      await _markPageDownloaded(page);
       return file;
     } catch (_) {
       return null;
     }
   }
 
+  Future<Uint8List> _fetchPageBytes(int page) async {
+    final uri = Uri.parse(pageImageUrl(page));
+    final response = await http.get(uri).timeout(const Duration(seconds: 25));
+    if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+      throw Exception(
+        'Could not download Mushaf page $page (${response.statusCode})',
+      );
+    }
+    // Verify it is actually an image and not a proxy error page.
+    final bytes = response.bodyBytes;
+    final isPng =
+        bytes.length > 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47;
+    if (!isPng) {
+      throw Exception(
+        'Mushaf page $page arrived incomplete. Retrying is safe.',
+      );
+    }
+    return bytes;
+  }
+
+  Future<void> _downloadPageImage(int page) async {
+    final bytes = await _fetchPageBytes(page);
+    if (kIsWeb) {
+      // The browser HTTP cache keeps the artwork; the completion marker makes
+      // the status survive a refresh.
+      await _markPageDownloaded(page);
+      return;
+    }
+    final pagesDir = p.join((await filesDir).path, 'pages');
+    final file = File(p.join(pagesDir, '$page.png'));
+    final partial = File('${file.path}.part');
+    if (await partial.exists()) await partial.delete();
+    await partial.writeAsBytes(bytes, flush: true);
+    if (await file.exists()) await file.delete();
+    await partial.rename(file.path);
+    await _markPageDownloaded(page);
+    final prefs = await SharedPreferences.getInstance();
+    final bytesKey = '$_downloadJobKey.bytes';
+    await prefs.setInt(bytesKey, (prefs.getInt(bytesKey) ?? 0) + bytes.length);
+  }
+
   Future<Uri> audioUriFor(QuranVerse verse, QuranSettings settings) async {
     if (_isPlayableAudioUrl(verse.audioUrl)) {
       return Uri.parse(verse.audioUrl!);
     }
-
-    // Older local Quran caches may contain valid ayah text from before audio
-    // metadata was imported. Refresh this surah once from Mizan instead of
-    // leaving the player permanently unusable on that device.
-    final remote = await BackendApi.instance.getQuranSurahAyahs(verse.surahId);
-    final remoteAyah = remote.firstWhere(
-      (ayah) => ayah['verse_key']?.toString() == verse.key,
-      orElse: () => const <String, dynamic>{},
+    final parts = verse.key.split(':');
+    final surah = int.tryParse(parts.first) ?? verse.surahId;
+    final ayah =
+        parts.length > 1 ? int.tryParse(parts[1]) ?? verse.ayah : verse.ayah;
+    return Uri.parse(
+      'https://verses.quran.com/Alafasy/mp3/'
+      '${surah.toString().padLeft(3, '0')}${ayah.toString().padLeft(3, '0')}.mp3',
     );
-    final refreshedUrl = _audioUrlFromBackendAyah(
-      remoteAyah,
-      reciters[settings.reciter] ?? reciters.values.first,
-    );
-    if (!_isPlayableAudioUrl(refreshedUrl)) {
-      throw Exception(
-        'Recitation audio for ${verse.key} is not available from Mizan yet.',
-      );
-    }
-    await _persistBackendAyahs(remote);
-    return Uri.parse(refreshedUrl!);
   }
 
   Future<int> downloadSurahAudio(int surahId, QuranSettings settings) async {
+    if (kIsWeb) {
+      throw Exception(
+        'Recitation download is available in the installed app. You can stream recitation here.',
+      );
+    }
     final verses = await versesForSurah(surahId);
     if (verses.isEmpty) {
       throw Exception(
@@ -1416,6 +1265,7 @@ class QuranRepository {
     QuranVerse verse,
     QuranSettings settings,
   ) async {
+    if (kIsWeb) return null;
     final reciter = reciters[settings.reciter] ?? reciters.values.first;
     final file = File(
       p.join(
@@ -1426,8 +1276,12 @@ class QuranRepository {
         '${verse.key.replaceAll(':', '_')}.mp3',
       ),
     );
-    return file.existsSync() && file.lengthSync() > 0 ? file : null;
+    return file.existsSync() && await file.length() > 0 ? file : null;
   }
+
+  // ---------------------------------------------------------------------
+  // Settings and reading progress
+  // ---------------------------------------------------------------------
 
   Future<QuranSettings> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -1455,18 +1309,12 @@ class QuranRepository {
     if (raw != null) {
       try {
         final json = jsonDecode(raw) as Map<String, dynamic>;
-        // Local state wins for an already-used device. This is what lets a
-        // downloaded Mushaf open immediately after logout or without a
-        // network request. A new device with no local state still restores
-        // the account's server position below.
         return QuranProgress(
           surahId: _asInt(json['surahId'], fallback: 1),
           verseKey: json['verseKey']?.toString() ?? '1:1',
           page: _asInt(json['page'], fallback: 1),
         );
-      } catch (_) {
-        // Fall through to a remote restore if the local record is malformed.
-      }
+      } catch (_) {}
     }
     final remote = await _loadRemoteProgress();
     if (remote != null) {
@@ -1476,9 +1324,6 @@ class QuranRepository {
     return const QuranProgress(surahId: 1, verseKey: '1:1', page: 1);
   }
 
-  /// Last reading position inside [surahId]. Falls back to the most recent
-  /// global position when it belongs to this surah, so existing readers keep
-  /// their place after upgrading.
   Future<QuranProgress?> loadSurahProgress(int surahId) async {
     if (surahId < 1 || surahId > 114) return null;
     final prefs = await SharedPreferences.getInstance();
@@ -1490,9 +1335,6 @@ class QuranRepository {
     return null;
   }
 
-  /// Last known position for every surah that has been opened. Used by the
-  /// surah list to show "Continue at ..." without a database round trip per
-  /// tile.
   Future<Map<int, QuranProgress>> allSurahProgress() async {
     final prefs = await SharedPreferences.getInstance();
     final result = <int, QuranProgress>{};
@@ -1534,11 +1376,7 @@ class QuranRepository {
       if (surahId < 1 || surahId > 114) return null;
       if (page < 1 || page > 604) return null;
       final verseKey = json['verseKey']?.toString() ?? '$surahId:1';
-      return QuranProgress(
-        surahId: surahId,
-        verseKey: verseKey,
-        page: page,
-      );
+      return QuranProgress(surahId: surahId, verseKey: verseKey, page: page);
     } catch (_) {
       return null;
     }
@@ -1571,18 +1409,15 @@ class QuranRepository {
         final next = _pendingRemoteProgress;
         _pendingRemoteProgress = null;
         if (next == null) break;
-        final token = await BackendApi.instance.getToken();
-        if (token == null || token.isEmpty) continue;
         try {
+          final token = await BackendApi.instance.getToken();
+          if (token == null || token.isEmpty) continue;
           await BackendApi.instance.saveQuranProgress(
             surahId: next.surahId,
             verseKey: next.verseKey,
             page: next.page,
           );
-        } catch (_) {
-          // Offline or auth failures should never block local reading
-          // progress; the next navigation or app open will retry.
-        }
+        } catch (_) {}
       }
     } finally {
       _remoteProgressSyncing = false;
@@ -1609,8 +1444,6 @@ class QuranRepository {
     final days = {...?prefs.getStringList(_readingDaysKey)};
     final isNewReadingDay = days.add(today);
     final sorted = days.toList()..sort();
-    // Keep the local rhythm small and useful. It is device-local by design,
-    // just like the offline reading cache, and never blocks reading.
     await prefs.setStringList(
       _readingDaysKey,
       sorted.length > 120 ? sorted.sublist(sorted.length - 120) : sorted,
@@ -1686,125 +1519,11 @@ class QuranRepository {
     }
   }
 
-  Future<int> _resolveHilaliKhanTranslationId() async {
-    final prefs = await SharedPreferences.getInstance();
-    final cached = prefs.getInt(_translationIdKey);
-    if (cached != null) return cached;
-    await prefs.setInt(_translationIdKey, hilaliKhanTranslationId);
-    return hilaliKhanTranslationId;
-  }
+  // ---------------------------------------------------------------------
+  // Parsing helpers
+  // ---------------------------------------------------------------------
 
-  Future<void> _downloadChapter(
-    int chapter,
-    int _, {
-    required List<Map<String, dynamic>> allSurahs,
-  }) async {
-    final db = await database;
-    final surahInfo = allSurahs.firstWhere(
-      (surah) => _asInt(surah['id'], fallback: 0) == chapter,
-      orElse:
-          () =>
-              throw Exception(
-                'Mizan Quran dataset is not seeded for surah $chapter',
-              ),
-    );
-    final ayahs = await BackendApi.instance.getQuranSurahAyahs(chapter);
-    if (ayahs.isEmpty) {
-      throw Exception(
-        'Mizan Quran dataset is not seeded for surah $chapter. Run the backend Quran import first.',
-      );
-    }
-    final chapterInfo = {
-      'id': chapter,
-      'name_arabic': (surahInfo['name_ar'] ?? '').toString(),
-      'name_transliterated':
-          (surahInfo['name_transliteration'] ?? 'Surah $chapter').toString(),
-      'name_english': (surahInfo['name_en'] ?? '').toString(),
-      'revelation_place': (surahInfo['revelation_type'] ?? '').toString(),
-      'verses_count': _asInt(surahInfo['ayah_count'], fallback: ayahs.length),
-      'first_page': _asInt(
-        surahInfo['first_page'],
-        fallback: _pageFromBackendAyah(ayahs.first),
-      ),
-      'last_page': _asInt(
-        surahInfo['last_page'],
-        fallback: _pageFromBackendAyah(ayahs.last),
-      ),
-      'first_juz': _asInt(
-        surahInfo['first_juz'],
-        fallback: _metaInt(ayahs.first, 'juz', fallback: 1),
-      ),
-    };
-    await db.transaction((txn) async {
-      await txn.insert(
-        'surahs',
-        chapterInfo,
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-      await txn.delete('verses', where: 'surah_id = ?', whereArgs: [chapter]);
-      await _insertBackendAyahs(txn, ayahs);
-      await txn.delete(
-        'words',
-        where: 'verse_key LIKE ?',
-        whereArgs: ['$chapter:%'],
-      );
-    });
-  }
-
-  Future<void> _persistBackendAyahs(List<Map<String, dynamic>> ayahs) async {
-    final db = await database;
-    await db.transaction((txn) async {
-      await _insertBackendAyahs(txn, ayahs);
-    });
-  }
-
-  Future<void> _insertBackendAyahs(
-    DatabaseExecutor txn,
-    List<Map<String, dynamic>> ayahs,
-  ) async {
-    for (final ayah in ayahs) {
-      final verseKey = (ayah['verse_key'] ?? '').toString();
-      final arabic = Map<String, dynamic>.from(
-        (ayah['arabic'] as Map?) ?? {},
-      );
-      if (verseKey.isEmpty ||
-          (arabic['uthmani'] ?? '').toString().trim().isEmpty) {
-        throw FormatException(
-          'Quran ayah response is missing its Uthmani text',
-        );
-      }
-      final translation = Map<String, dynamic>.from(
-        (ayah['translation'] as Map?) ?? {},
-      );
-      await txn.insert('verses', {
-        'verse_key': verseKey,
-        'surah_id': _asInt(
-          ayah['surah_id'],
-          fallback: _surahFromVerseKey(verseKey),
-        ),
-        'ayah': _asInt(
-          ayah['ayah_number'],
-          fallback: _ayahFromVerseKey(verseKey),
-        ),
-        'juz': _metaInt(ayah, 'juz', fallback: 1),
-        'hizb': _metaInt(ayah, 'hizb', fallback: 1),
-        'page': _pageFromBackendAyah(ayah),
-        'arabic': (arabic['uthmani'] ?? '').toString(),
-        'transliteration': (ayah['transliteration'] ?? '').toString(),
-        'translation': _stripHtml((translation['text'] ?? '').toString()),
-        'tafsir': '',
-        'audio_url': _audioUrlFromBackendAyah(
-          ayah,
-          reciters.values.first,
-        ),
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-    }
-  }
-
-  String? _audioUrlFromBackendAyah(
-    Map<String, dynamic> ayah,
-    int reciterId,
-  ) {
+  String? _audioUrlFromBackendAyah(Map<String, dynamic> ayah, int reciterId) {
     final audio = _mapList(ayah['audio']);
     final matching = audio.firstWhere(
       (item) => item['reciter_id']?.toString() == '$reciterId',
@@ -1822,40 +1541,6 @@ class QuranRepository {
     return uri != null &&
         uri.host.isNotEmpty &&
         (uri.scheme == 'https' || uri.scheme == 'http');
-  }
-
-  Future<void> _downloadPageImage(int page) async {
-    final pageData = await BackendApi.instance.getQuranPage(page);
-    final imageUrl = pageData['image_url']?.toString();
-    if (imageUrl == null || imageUrl.isEmpty) {
-      throw Exception(
-        'Mizan Quran dataset is missing the Mushaf page $page asset. Run the backend Quran import first.',
-      );
-    }
-    final uri = Uri.parse(imageUrl);
-    final response = await http.get(uri).timeout(const Duration(seconds: 20));
-    if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
-      throw Exception(
-        'Could not download mushaf page $page (${response.statusCode})',
-      );
-    }
-    final pathExtension = p.extension(uri.path).toLowerCase();
-    final extension = pathExtension == '.svg' ? 'svg' : 'png';
-    final pagesDir = p.join((await filesDir).path, 'pages');
-    final file = File(p.join(pagesDir, '$page.$extension'));
-    final partial = File('${file.path}.part');
-    // A process kill can happen during the write. A .part file is never
-    // counted as a downloaded page and is safely replaced on retry.
-    if (await partial.exists()) await partial.delete();
-    await partial.writeAsBytes(response.bodyBytes, flush: true);
-    if (await file.exists()) await file.delete();
-    await partial.rename(file.path);
-    final prefs = await SharedPreferences.getInstance();
-    final bytesKey = '$_downloadJobKey.bytes';
-    await prefs.setInt(
-      bytesKey,
-      (prefs.getInt(bytesKey) ?? 0) + response.bodyBytes.length,
-    );
   }
 
   static String _stripHtml(String input) =>
@@ -1906,11 +1591,10 @@ class QuranRepository {
 
   static String _friendlyError(Object error) {
     final text = error.toString();
-    if (text.contains('SocketException') || text.contains('TimeoutException')) {
-      return 'Connection dropped. Your downloaded Quran data is kept, and you can resume when internet returns.';
-    }
-    if (text.contains('Null') || text.contains('type')) {
-      return 'A Quran data field arrived incomplete. The app kept the completed download and can retry safely.';
+    if (text.contains('SocketException') ||
+        text.contains('TimeoutException') ||
+        text.contains('ClientException')) {
+      return 'Connection dropped. Your saved Quran pages are kept, and you can resume when internet returns.';
     }
     return text.replaceFirst('Exception: ', '');
   }
@@ -1918,10 +1602,12 @@ class QuranRepository {
   static bool _isNetworkError(Object error) {
     final text = error.toString().toLowerCase();
     return error is SocketException ||
+        error is TimeoutException ||
         error is http.ClientException ||
         text.contains('timeout') ||
         text.contains('socket') ||
         text.contains('connection') ||
-        text.contains('network');
+        text.contains('network') ||
+        text.contains('failed host lookup');
   }
 }

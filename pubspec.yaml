@@ -103,6 +103,8 @@ flutter:
 
   assets:
     - lib/assets/images/
+    - lib/assets/quran/
+    - lib/assets/quran/surahs/
 
   fonts:
     # Bundled so headings and Arabic text render identically on iOS, Android,

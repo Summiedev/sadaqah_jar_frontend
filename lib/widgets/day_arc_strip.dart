@@ -2,28 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/prayer_completion_store.dart';
-
 import '../core/theme/app_theme.dart' show MizanColors;
 import '../core/theme/theme_extensions.dart';
 
-/// The shape of a day, told as seven small glyphs from first light to night.
+/// The shape of a day told through the five obligatory prayers.
 ///
-/// A percentage bar answers "how much". This answers "how did the day go" —
-/// dawn, morning, noon, afternoon, sunset, evening, night — and fills each
-/// point as that moment is prayed. It is deliberately not a score: an empty
-/// glyph is simply a moment that has not arrived or passed quietly.
+/// A percentage bar answers "how much". This answers "which salah have I
+/// prayed today" — Fajr, Dhuhr, Asr, Maghrib, Isha. Only the five fard prayers
+/// appear here, and a point fills only when the person marks that prayer in
+/// the tracker. Voluntary prayers have their own home and never tick these.
 class DayArcStrip extends ConsumerWidget {
   const DayArcStrip({super.key, this.compact = true});
 
   final bool compact;
   static const _moments = <_Moment>[
-    _Moment('Fajr', Icons.nightlight_round, 'Dawn'),
-    _Moment('Duha', Icons.wb_twilight, 'Morning'),
-    _Moment('Dhuhr', Icons.wb_sunny_rounded, 'Noon'),
-    _Moment('Asr', Icons.light_mode_rounded, 'Afternoon'),
-    _Moment('Maghrib', Icons.wb_twilight_rounded, 'Sunset'),
-    _Moment('Isha', Icons.nightlight_outlined, 'Evening'),
-    _Moment('Tahajjud', Icons.dark_mode_outlined, 'Night'),
+    _Moment('Fajr', Icons.nightlight_round, 'Fajr'),
+    _Moment('Dhuhr', Icons.wb_sunny_rounded, 'Dhuhr'),
+    _Moment('Asr', Icons.light_mode_rounded, 'Asr'),
+    _Moment('Maghrib', Icons.wb_twilight_rounded, 'Maghrib'),
+    _Moment('Isha', Icons.nightlight_outlined, 'Isha'),
   ];
 
   @override
@@ -31,8 +28,9 @@ class DayArcStrip extends ConsumerWidget {
     final colors = context.colors;
     // Live: ticking a prayer in the tracker repaints this strip immediately.
     final done = ref.watch(prayerCompletionProvider).completed;
+    final marked = _moments.where((m) => done.contains(m.name)).length;
     return Semantics(
-      label: 'Daily prayer rhythm, ${done.length} of ${_moments.length} marked',
+      label: 'Today\'s five prayers, $marked of 5 marked',
       excludeSemantics: true,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -72,7 +70,7 @@ class _MomentGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = compact ? 22.0 : 28.0;
+    final size = compact ? 24.0 : 30.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -90,8 +88,8 @@ class _MomentGlyph extends StatelessWidget {
             ),
           ),
           child: Icon(
-            moment.icon,
-            size: compact ? 12 : 14,
+            done ? Icons.check_rounded : moment.icon,
+            size: compact ? 13 : 15,
             color: done ? colors.accent : colors.iconSecondary,
           ),
         ),
@@ -100,10 +98,10 @@ class _MomentGlyph extends StatelessWidget {
           moment.hint,
           maxLines: 1,
           style: TextStyle(
-            fontSize: 8.5,
-            fontWeight: FontWeight.w700,
+            fontSize: 9,
+            fontWeight: done ? FontWeight.w800 : FontWeight.w600,
             letterSpacing: 0.1,
-            color: done ? colors.textSecondary : colors.textMuted,
+            color: done ? colors.primary : colors.textMuted,
           ),
         ),
       ],

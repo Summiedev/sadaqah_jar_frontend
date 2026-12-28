@@ -23,7 +23,7 @@ class PrayerTrackerCard extends ConsumerStatefulWidget {
 class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
   List<PrayerTime> _times = kPrayerTimesFallback;
 
-  static const _prayerOrder = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+  static const _prayerOrder = PrayerCompletionStore.prayerOrder;
 
   @override
   void initState() {
@@ -52,23 +52,38 @@ class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
     DateTime localDate,
   ) async {
     final pendingKey = 'prayer_completion_pending_${_dateKey(localDate)}';
-    final pending = _readPending(prefs.getString(pendingKey));
+    final pending =
+        _readPending(prefs.getString(pendingKey)).entries
+            .where(
+              (entry) => PrayerCompletionStore.canonicalName(entry.key) != null,
+            )
+            .toList();
     try {
-      for (final entry in pending.entries.toList()) {
+      for (final entry in pending) {
+        final canonical = PrayerCompletionStore.canonicalName(entry.key)!;
         await BackendApi.instance.setPrayerCompletion(
           localDate: localDate,
-          prayerName: entry.key,
+          prayerName: canonical,
           completed: entry.value,
         );
-        pending.remove(entry.key);
-        await prefs.setString(pendingKey, jsonEncode(pending));
+        final remaining = _readPending(prefs.getString(pendingKey))
+          ..removeWhere(
+            (key, _) =>
+                PrayerCompletionStore.canonicalName(key)?.toLowerCase() ==
+                canonical.toLowerCase(),
+          );
+        await prefs.setString(pendingKey, jsonEncode(remaining));
       }
 
-      final remote = await BackendApi.instance.getPrayerCompletions(localDate);
+      final remote =
+          PrayerCompletionStore.onlyObligatory(
+            await BackendApi.instance.getPrayerCompletions(localDate),
+          ).toSet();
       final local =
-          (prefs.getStringList(prayerStorageKeyFor(localDate)) ?? <String>[])
-              .map((name) => name.toLowerCase())
-              .toSet();
+          PrayerCompletionStore.onlyObligatory(
+            prefs.getStringList(prayerStorageKeyFor(localDate)) ??
+                const <String>[],
+          ).toSet();
       final merged = <String>{...remote, ...local};
       for (final name in local.difference(remote)) {
         await BackendApi.instance.setPrayerCompletion(
@@ -78,9 +93,7 @@ class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
         );
       }
       if (!mounted) return;
-      await ref
-          .read(prayerCompletionProvider)
-          .replaceAll(merged.map(_displayName));
+      await ref.read(prayerCompletionProvider).replaceAll(merged);
     } catch (_) {
       // Keep the local checklist usable; pending changes sync on the next visit.
     }
@@ -100,26 +113,22 @@ class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
   String _dateKey(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
-  bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-
-  String _displayName(String name) =>
-      name.isEmpty ? name : '${name[0].toUpperCase()}${name.substring(1)}';
-
   Future<void> _saveCompletion(String name, bool completed) async {
+    final canonical = PrayerCompletionStore.canonicalName(name);
+    if (canonical == null) return;
     final prefs = await SharedPreferences.getInstance();
     final date = ref.read(prayerCompletionProvider).day;
     final pendingKey = 'prayer_completion_pending_${_dateKey(date)}';
     final pending = _readPending(prefs.getString(pendingKey));
-    pending[name.toLowerCase()] = completed;
+    pending[canonical.toLowerCase()] = completed;
     await prefs.setString(pendingKey, jsonEncode(pending));
     try {
       await BackendApi.instance.setPrayerCompletion(
         localDate: date,
-        prayerName: name,
+        prayerName: canonical,
         completed: completed,
       );
-      pending.remove(name.toLowerCase());
+      pending.remove(canonical.toLowerCase());
       await prefs.setString(pendingKey, jsonEncode(pending));
     } catch (_) {
       // Retain the queued local change for the next successful sync.
@@ -139,26 +148,12 @@ class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
   /// Fajr is special: it is available from the start of the Islamic day (which
   /// starts the previous evening at Maghrib), so Fajr is always available.
   bool _isAvailable(String prayerName, PrayerTime time, DateTime now) {
+    if (PrayerCompletionStore.canonicalName(prayerName) == null) return false;
     final nowMinutes = now.hour * 60 + now.minute;
     final prayerMinutes = time.hour * 60 + time.minute;
-
-    // Fajr is available from the start of the Islamic day (previous Maghrib,
-    // which is effectively after Isha time the night before). Practically,
-    // Fajr is always available if we're past Isha or it's before Fajr time
-    // because the Islamic day started in the evening.
-    if (prayerName == 'Fajr') {
-      // Get Isha time to determine the start of the Islamic day.
-      final isha = _times.firstWhere(
-        (t) => t.name == 'Isha',
-        orElse: () => kPrayerTimesFallback[4],
-      );
-      final ishaMinutes = isha.hour * 60 + isha.minute;
-      // If we're before Fajr but after Isha (previous day's Isha passed),
-      // Fajr is already available (Islamic day started at Maghrib).
-      return nowMinutes >= prayerMinutes || nowMinutes >= ishaMinutes;
-    }
-
-    // Regular prayers: available once prayer time is reached.
+    // A prayer can only be marked once its own time has entered. Fajr is not
+    // available the night before; ticking it before dawn would record an act
+    // that has not happened yet.
     return nowMinutes >= prayerMinutes;
   }
 
@@ -184,6 +179,7 @@ class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
       return;
     }
 
+    if (PrayerCompletionStore.canonicalName(name) == null) return;
     final store = ref.read(prayerCompletionProvider);
     final nowDone = await store.toggle(name);
     if (nowDone) MizanHaptics.prayerTick();
@@ -197,8 +193,9 @@ class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
     final now = DateTime.now();
     final times = _times;
     final completed = ref.watch(prayerCompletionProvider).completed;
-    final completedCount = completed.length;
-    final totalCount = times.length;
+    final completedCount =
+        PrayerCompletionStore.prayerOrder.where(completed.contains).length;
+    const totalCount = 5;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -327,12 +324,14 @@ class _PrayerTrackerCardState extends ConsumerState<PrayerTrackerCard> {
       MizanFormat.clock(context, hour: p.hour, minute: p.minute);
 
   Future<void> _undo(String name) async {
+    final canonical = PrayerCompletionStore.canonicalName(name);
+    if (canonical == null) return;
     final store = ref.read(prayerCompletionProvider);
-    if (store.isDone(name)) {
-      await store.toggle(name);
+    if (store.isDone(canonical)) {
+      await store.toggle(canonical);
     }
     if (!mounted) return;
-    await _saveCompletion(name, false);
+    await _saveCompletion(canonical, false);
   }
 }
 
@@ -367,9 +366,10 @@ class _PrayerPill extends StatelessWidget {
       button: true,
       enabled: available,
       checked: done,
-      label: available
-          ? '$name prayer${done ? ', completed' : ''}'
-          : '$name prayer not yet due${timeLabel == null ? '' : ', at $timeLabel'}',
+      label:
+          available
+              ? '$name prayer${done ? ', completed' : ''}'
+              : '$name prayer not yet due${timeLabel == null ? '' : ', at $timeLabel'}',
       child: Opacity(
         opacity: opacity,
         child: GestureDetector(
@@ -382,18 +382,20 @@ class _PrayerPill extends StatelessWidget {
             curve: Curves.easeOut,
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
             decoration: BoxDecoration(
-              color: done
-                  ? colors.primary
-                  : available
-                  ? colors.surface
-                  : colors.surfaceContainerHigh,
+              color:
+                  done
+                      ? colors.primary
+                      : available
+                      ? colors.surface
+                      : colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(MizanRadii.control),
               border: Border.all(
-                color: done
-                    ? colors.primary
-                    : available
-                    ? colors.borderSubtle
-                    : colors.border,
+                color:
+                    done
+                        ? colors.primary
+                        : available
+                        ? colors.borderSubtle
+                        : colors.border,
               ),
             ),
             child: Column(
@@ -405,11 +407,12 @@ class _PrayerPill extends StatelessWidget {
                       : available
                       ? Icons.radio_button_unchecked
                       : Icons.schedule,
-                  color: done
-                      ? colors.onPrimary
-                      : available
-                      ? colors.primary
-                      : colors.textMuted,
+                  color:
+                      done
+                          ? colors.onPrimary
+                          : available
+                          ? colors.primary
+                          : colors.textMuted,
                   size: 18,
                 ),
                 const SizedBox(height: 6),
@@ -418,11 +421,12 @@ class _PrayerPill extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: done
-                        ? colors.onPrimary
-                        : available
-                        ? colors.textPrimary
-                        : colors.textSecondary,
+                    color:
+                        done
+                            ? colors.onPrimary
+                            : available
+                            ? colors.textPrimary
+                            : colors.textSecondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),

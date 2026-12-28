@@ -17,6 +17,8 @@ class JournalPaper extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.fromLTRB(18, 16, 18, 18),
     this.showCorner = true,
+    this.showRules = true,
+    this.elevated = false,
     this.radius = 18,
     this.selected = false,
     super.key,
@@ -25,6 +27,8 @@ class JournalPaper extends StatelessWidget {
   final Widget child;
   final EdgeInsets padding;
   final bool showCorner;
+  final bool showRules;
+  final bool elevated;
   final double radius;
   final bool selected;
 
@@ -32,24 +36,54 @@ class JournalPaper extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final paper = selected
-        ? colors.primaryContainer
-        : (dark ? colors.surfaceElevated : colors.surface);
+    final paper =
+        selected
+            ? colors.primaryContainer
+            : (dark ? colors.surfaceElevated : colors.surface);
+    final paperTop =
+        selected
+            ? colors.primaryContainer
+            : (dark ? colors.surfaceContainer : const Color(0xFFFFFBF5));
 
     return Container(
       decoration: BoxDecoration(
         color: paper,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [paperTop, paper],
+        ),
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
-          color: selected ? colors.primary : colors.borderSubtle,
+          color:
+              selected
+                  ? colors.primary
+                  : colors.borderSubtle.withValues(alpha: dark ? 0.9 : 0.85),
         ),
+        boxShadow:
+            elevated && !dark
+                ? [
+                  BoxShadow(
+                    color: colors.scrim.withValues(alpha: 0.08),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
+                  ),
+                ]
+                : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: CustomPaint(
-        painter: _RuledPaperPainter(
-          lineColor: colors.borderSubtle.withValues(alpha: dark ? 0.35 : 0.5),
-          marginColor: colors.accent.withValues(alpha: dark ? 0.18 : 0.22),
-        ),
+        painter:
+            showRules
+                ? _RuledPaperPainter(
+                  lineColor: colors.borderSubtle.withValues(
+                    alpha: dark ? 0.35 : 0.5,
+                  ),
+                  marginColor: colors.accent.withValues(
+                    alpha: dark ? 0.18 : 0.22,
+                  ),
+                )
+                : null,
         child: Stack(
           children: [
             if (showCorner)
@@ -79,9 +113,10 @@ class _RuledPaperPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final pen = Paint()
-      ..color = lineColor
-      ..strokeWidth = 1;
+    final pen =
+        Paint()
+          ..color = lineColor
+          ..strokeWidth = 1;
 
     const spacing = 26.0;
     // Start below the title area so rules do not fight the heading.
@@ -90,17 +125,15 @@ class _RuledPaperPainter extends CustomPainter {
     }
 
     // The faint margin rule of a notebook, drawn as a soft vertical wash.
-    final wash = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [
-          marginColor,
-          marginColor.withValues(alpha: 0),
-        ],
-      ).createShader(
-        Rect.fromLTWH(0, 0, math.min(46, size.width * 0.18), size.height),
-      );
+    final wash =
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [marginColor, marginColor.withValues(alpha: 0)],
+          ).createShader(
+            Rect.fromLTWH(0, 0, math.min(46, size.width * 0.18), size.height),
+          );
     canvas.drawRect(
       Rect.fromLTWH(0, 0, math.min(46, size.width * 0.18), size.height),
       wash,

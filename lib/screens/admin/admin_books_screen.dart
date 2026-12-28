@@ -7,6 +7,11 @@ import '../../services/backend_api.dart';
 import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 import '../../widgets/mizan_network_image.dart';
 
+/// Book studio: a calm, guided workspace for preparing books for the library.
+///
+/// Each book card makes the next step obvious (draft vs published, whether a
+/// reading file exists), and the editor groups details, cover, reading file
+/// and publishing into clear steps instead of one crowded form.
 class AdminBooksScreen extends StatefulWidget {
   const AdminBooksScreen({super.key});
 
@@ -16,7 +21,7 @@ class AdminBooksScreen extends StatefulWidget {
 
 class _AdminBooksScreenState extends State<AdminBooksScreen> {
   late Future<AdminBookPage> _future = _load();
-  final Set<int> _busyBooks = {};
+  final Map<int, String> _busyBooks = {};
   final TextEditingController _searchController = TextEditingController();
   String _publicationFilter = 'all';
   String _sort = 'recent';
@@ -60,6 +65,7 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _BookEditorSheet(book: book),
     );
@@ -76,7 +82,13 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
       allowedExtensions: extensions,
     );
     if (selection == null) return;
-    setState(() => _busyBooks.add(book.id));
+    setState(
+      () =>
+          _busyBooks[book.id] =
+              format == 'images'
+                  ? 'Uploading page images...'
+                  : 'Uploading ${format.toUpperCase()}...',
+    );
     try {
       if (format == 'images') {
         final files =
@@ -104,7 +116,7 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Book file updated.')));
+        ).showSnackBar(const SnackBar(content: Text('Reading file updated.')));
         _refresh();
       }
     } catch (e) {
@@ -137,8 +149,8 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
             ),
             content: Text(
               book.published
-                  ? 'This book is published. Deleting it will remove it from readers immediately.'
-                  : 'Delete "${book.title}"?',
+                  ? '“${book.title}” is published. Deleting it removes it from readers immediately.'
+                  : 'Delete “${book.title}”? This cannot be undone.',
             ),
             actions: [
               TextButton(
@@ -178,6 +190,16 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
     }
   }
 
+  Future<void> _openPreview(AdminBookRecord book) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder:
+            (_) =>
+                BookReaderScreen(book: book.asBookRead(), adminPreview: true),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -185,16 +207,19 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
       backgroundColor: colors.background,
       appBar: AppBar(
         title: const Text(
-          'Books',
-          style: TextStyle(fontFamily: MizanFonts.serif, fontWeight: FontWeight.w700),
+          'Book studio',
+          style: TextStyle(
+            fontFamily: MizanFonts.serif,
+            fontWeight: FontWeight.w700,
+          ),
         ),
-        backgroundColor: colors.surface,
+        backgroundColor: colors.background,
         surfaceTintColor: Colors.transparent,
         actions: [
           IconButton(
             onPressed: _refresh,
             icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
+            tooltip: 'Refresh books',
           ),
         ],
       ),
@@ -211,28 +236,35 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
               icon: Icons.error_outline_rounded,
               title: 'Could not load books',
               body: _adminBookError(snapshot.error),
+              actionLabel: 'Try again',
+              onAction: _refresh,
             );
           }
           final books = snapshot.data?.data ?? [];
           if (books.isEmpty) {
-            return const _EmptyState(
+            return _EmptyState(
               icon: Icons.menu_book_outlined,
-              title: 'No books yet',
+              title: 'Start your shelf',
               body:
-                  'Create a book, upload its reading file, then publish it when ready.',
+                  'Add a title, upload its reading file, then publish it when it is ready for readers.',
+              actionLabel: 'Add your first book',
+              onAction: () => _openForm(),
             );
           }
           final query = _searchController.text.trim().toLowerCase();
-          final filteredBooks = books.where((book) {
-            final matchesQuery = query.isEmpty ||
-                book.title.toLowerCase().contains(query) ||
-                book.author.toLowerCase().contains(query) ||
-                book.category.toLowerCase().contains(query);
-            final matchesStatus = _publicationFilter == 'all' ||
-                (_publicationFilter == 'published' && book.published) ||
-                (_publicationFilter == 'draft' && !book.published);
-            return matchesQuery && matchesStatus;
-          }).toList();
+          final filteredBooks =
+              books.where((book) {
+                final matchesQuery =
+                    query.isEmpty ||
+                    book.title.toLowerCase().contains(query) ||
+                    book.author.toLowerCase().contains(query) ||
+                    book.category.toLowerCase().contains(query);
+                final matchesStatus =
+                    _publicationFilter == 'all' ||
+                    (_publicationFilter == 'published' && book.published) ||
+                    (_publicationFilter == 'draft' && !book.published);
+                return matchesQuery && matchesStatus;
+              }).toList();
           filteredBooks.sort((a, b) {
             switch (_sort) {
               case 'title':
@@ -243,92 +275,210 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
                 return b.id.compareTo(a.id);
             }
           });
+          final publishedCount = books.where((book) => book.published).length;
           return LayoutBuilder(
             builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 820;
               final twoColumns = constraints.maxWidth >= 760;
-              return Column(
+              final horizontal = wide ? 28.0 : 18.0;
+              return ListView(
+                padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 110),
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              prefixIcon: Icon(Icons.search_rounded),
-                              hintText: 'Search title, author, or category',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        DropdownButton<String>(
-                          value: _publicationFilter,
-                          items: const [
-                            DropdownMenuItem(value: 'all', child: Text('All')),
-                            DropdownMenuItem(value: 'published', child: Text('Published')),
-                            DropdownMenuItem(value: 'draft', child: Text('Drafts')),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => _publicationFilter = value);
-                            }
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        Tooltip(
-                          message: 'Sort books',
-                          child: DropdownButton<String>(
-                            value: _sort,
-                            items: const [
-                              DropdownMenuItem(value: 'recent', child: Text('Recent')),
-                              DropdownMenuItem(value: 'title', child: Text('Title')),
-                              DropdownMenuItem(value: 'oldest', child: Text('Oldest')),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) setState(() => _sort = value);
-                            },
-                          ),
-                        ),
-                      ],
+                  Text(
+                    'Shape the library',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontFamily: MizanFonts.serif,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
                     ),
                   ),
-                  Expanded(
-                    child: filteredBooks.isEmpty
-                        ? const _EmptyState(
-                            icon: Icons.search_off_rounded,
-                            title: 'No matching books',
-                            body: 'Try a different search or publication filter.',
-                          )
-                        : GridView.builder(
-                            padding: const EdgeInsets.all(18),
-                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: twoColumns ? 2 : 1,
-                              mainAxisSpacing: 14,
-                              crossAxisSpacing: 14,
-                              mainAxisExtent: 236,
-                            ),
-                            itemCount: filteredBooks.length,
-                            itemBuilder: (context, index) => _BookCard(
-                              book: filteredBooks[index],
-                              busy: _busyBooks.contains(filteredBooks[index].id),
-                              onEdit: () => _openForm(book: filteredBooks[index]),
-                              onPreview: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => BookReaderScreen(
-                                    book: filteredBooks[index].asBookRead(),
-                                    adminPreview: true,
-                                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${books.length} book${books.length == 1 ? '' : 's'} · '
+                    '$publishedCount published · '
+                    '${books.length - publishedCount} draft${books.length - publishedCount == 1 ? '' : 's'}',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      hintText: 'Search by title, author, or category',
+                      filled: true,
+                      fillColor: colors.surfaceElevated,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide(color: colors.borderSubtle),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide(color: colors.borderSubtle),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _FilterChip(
+                                label: 'All',
+                                selected: _publicationFilter == 'all',
+                                onTap:
+                                    () => setState(
+                                      () => _publicationFilter = 'all',
+                                    ),
+                              ),
+                              const SizedBox(width: 8),
+                              _FilterChip(
+                                label: 'Published',
+                                selected: _publicationFilter == 'published',
+                                onTap:
+                                    () => setState(
+                                      () => _publicationFilter = 'published',
+                                    ),
+                              ),
+                              const SizedBox(width: 8),
+                              _FilterChip(
+                                label: 'Drafts',
+                                selected: _publicationFilter == 'draft',
+                                onTap:
+                                    () => setState(
+                                      () => _publicationFilter = 'draft',
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      PopupMenuButton<String>(
+                        initialValue: _sort,
+                        tooltip: 'Sort books',
+                        onSelected: (value) => setState(() => _sort = value),
+                        itemBuilder:
+                            (_) => const [
+                              PopupMenuItem(
+                                value: 'recent',
+                                child: Text('Newest first'),
+                              ),
+                              PopupMenuItem(
+                                value: 'title',
+                                child: Text('Title A–Z'),
+                              ),
+                              PopupMenuItem(
+                                value: 'oldest',
+                                child: Text('Oldest first'),
+                              ),
+                            ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceElevated,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: colors.borderSubtle),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.swap_vert_rounded,
+                                size: 18,
+                                color: colors.iconSecondary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                switch (_sort) {
+                                  'title' => 'Title',
+                                  'oldest' => 'Oldest',
+                                  _ => 'Newest',
+                                },
+                                style: TextStyle(
+                                  color: colors.textSecondary,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              onDelete: () => _delete(filteredBooks[index]),
-                              onUploadPdf: () => _replaceFile(filteredBooks[index], 'pdf'),
-                              onUploadEpub: () => _replaceFile(filteredBooks[index], 'epub'),
-                              onUploadImages: () => _replaceFile(filteredBooks[index], 'images'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  if (filteredBooks.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 36),
+                      child: _EmptyState(
+                        icon: Icons.search_off_rounded,
+                        title: 'No matching books',
+                        body: 'Try another search or switch the filter.',
+                      ),
+                    )
+                  else if (twoColumns)
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 14,
+                            crossAxisSpacing: 14,
+                            mainAxisExtent: 296,
+                          ),
+                      itemCount: filteredBooks.length,
+                      itemBuilder: (context, index) {
+                        final book = filteredBooks[index];
+                        return _BookCard(
+                          book: book,
+                          busyMessage: _busyBooks[book.id],
+                          onEdit: () => _openForm(book: book),
+                          onPreview: () => _openPreview(book),
+                          onDelete: () => _delete(book),
+                          onReplacePdf: () => _replaceFile(book, 'pdf'),
+                          onReplaceEpub: () => _replaceFile(book, 'epub'),
+                          onReplaceImages: () => _replaceFile(book, 'images'),
+                        );
+                      },
+                    )
+                  else
+                    Column(
+                      children: [
+                        for (final book in filteredBooks)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: _BookCard(
+                              book: book,
+                              busyMessage: _busyBooks[book.id],
+                              onEdit: () => _openForm(book: book),
+                              onPreview: () => _openPreview(book),
+                              onDelete: () => _delete(book),
+                              onReplacePdf: () => _replaceFile(book, 'pdf'),
+                              onReplaceEpub: () => _replaceFile(book, 'epub'),
+                              onReplaceImages:
+                                  () => _replaceFile(book, 'images'),
                             ),
                           ),
-                  ),
+                      ],
+                    ),
                 ],
               );
             },
@@ -340,7 +490,7 @@ class _AdminBooksScreenState extends State<AdminBooksScreen> {
         foregroundColor: colors.onPrimary,
         onPressed: () => _openForm(),
         icon: const Icon(Icons.add_rounded),
-        label: const Text('Upload Book'),
+        label: const Text('Add a book'),
       ),
     );
   }
@@ -371,6 +521,377 @@ String _adminBookError(Object? error) {
     error,
     fallback: 'We could not load the books right now. Please try again.',
   );
+}
+
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(99),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? colors.primaryContainer : colors.surfaceElevated,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(
+              color: selected ? colors.primary : colors.borderSubtle,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color:
+                  selected ? colors.onPrimaryContainer : colors.textSecondary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BookCard extends StatelessWidget {
+  const _BookCard({
+    required this.book,
+    required this.busyMessage,
+    required this.onEdit,
+    required this.onPreview,
+    required this.onDelete,
+    required this.onReplacePdf,
+    required this.onReplaceEpub,
+    required this.onReplaceImages,
+  });
+
+  final AdminBookRecord book;
+  final String? busyMessage;
+  final VoidCallback onEdit;
+  final VoidCallback onPreview;
+  final VoidCallback onDelete;
+  final VoidCallback onReplacePdf;
+  final VoidCallback onReplaceEpub;
+  final VoidCallback onReplaceImages;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final format = (book.fileFormat ?? '').toUpperCase();
+    final hasFile = (book.fileUrl ?? '').isNotEmpty;
+    final details =
+        book.pageCount > 0
+            ? '${book.pageCount} pages'
+            : book.chapterCount > 0
+            ? '${book.chapterCount} chapters'
+            : format.isNotEmpty
+            ? format
+            : 'No reading file yet';
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: colors.borderSubtle),
+        boxShadow: [
+          BoxShadow(
+            color: colors.scrim.withValues(alpha: 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Cover(url: book.coverUrl),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      book.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: MizanFonts.serif,
+                        color: colors.textPrimary,
+                        fontSize: 17.5,
+                        height: 1.22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      book.author.isEmpty ? 'Unknown author' : book.author,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.primary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _Chip(
+                          book.published ? 'Published' : 'Draft',
+                          book.published ? colors.success : colors.warning,
+                        ),
+                        if (format.isNotEmpty) _Chip(format, colors.primary),
+                        if (hasFile)
+                          _Chip(details, colors.success)
+                        else
+                          _Chip('Needs a file', colors.error),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if ((book.description ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              book.description!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.5,
+                height: 1.45,
+              ),
+            ),
+          ],
+          if (busyMessage != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: colors.primary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    busyMessage!,
+                    style: TextStyle(
+                      color: colors.primary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: busyMessage == null ? onPreview : null,
+                  icon: const Icon(Icons.visibility_outlined, size: 17),
+                  label: const Text('Preview'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: busyMessage == null ? onEdit : null,
+                  icon: const Icon(Icons.edit_outlined, size: 17),
+                  label: const Text('Edit'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.onPrimary,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              PopupMenuButton<String>(
+                tooltip: 'More actions',
+                enabled: busyMessage == null,
+                icon: Icon(
+                  Icons.more_horiz_rounded,
+                  color: colors.iconSecondary,
+                ),
+                onSelected: (value) {
+                  switch (value) {
+                    case 'pdf':
+                      onReplacePdf();
+                    case 'epub':
+                      onReplaceEpub();
+                    case 'images':
+                      onReplaceImages();
+                    case 'delete':
+                      onDelete();
+                  }
+                },
+                itemBuilder:
+                    (_) => [
+                      const PopupMenuItem(
+                        value: 'pdf',
+                        child: _MenuRow(
+                          icon: Icons.picture_as_pdf_outlined,
+                          label: 'Replace with PDF',
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'epub',
+                        child: _MenuRow(
+                          icon: Icons.auto_stories_outlined,
+                          label: 'Replace with EPUB',
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'images',
+                        child: _MenuRow(
+                          icon: Icons.photo_library_outlined,
+                          label: 'Replace with page images',
+                        ),
+                      ),
+                      PopupMenuDivider(height: 8),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: _MenuRow(
+                          icon: Icons.delete_outline_rounded,
+                          label: 'Delete book',
+                          color: colors.error,
+                        ),
+                      ),
+                    ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.icon, required this.label, this.color});
+
+  final IconData icon;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final tone = color ?? colors.textPrimary;
+    return Row(
+      children: [
+        Icon(icon, size: 19, color: color ?? colors.iconSecondary),
+        const SizedBox(width: 10),
+        Text(label, style: TextStyle(color: tone, fontWeight: FontWeight.w600)),
+      ],
+    );
+  }
+}
+
+class _Cover extends StatelessWidget {
+  const _Cover({this.url});
+
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: colors.scrim.withValues(alpha: 0.12),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: 64,
+          height: 92,
+          color: colors.primaryContainer,
+          child:
+              url == null || url!.isEmpty
+                  ? Icon(Icons.menu_book_rounded, color: colors.primary)
+                  : MizanNetworkImage(
+                    url!,
+                    fit: BoxFit.cover,
+                    errorBuilder:
+                        (_, __, ___) => Icon(
+                          Icons.menu_book_rounded,
+                          color: colors.primary,
+                        ),
+                  ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip(this.label, this.color);
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
 }
 
 class _BookEditorSheet extends StatefulWidget {
@@ -406,16 +927,28 @@ class _BookEditorSheetState extends State<_BookEditorSheet> {
   String? _formError;
   bool _saving = false;
 
+  String get _existingFormat {
+    switch ((widget.book?.fileFormat ?? '').toLowerCase()) {
+      case 'epub':
+        return 'epub';
+      case 'images':
+        return 'images';
+      case 'pdf':
+        return 'pdf';
+      default:
+        return '';
+    }
+  }
+
+  bool get _hasExistingFile =>
+      (widget.book?.fileUrl ?? '').isNotEmpty ||
+      (widget.book?.pageCount ?? 0) > 0;
+
   @override
   void initState() {
     super.initState();
     _published = widget.book?.published ?? false;
-    _format =
-        widget.book?.fileFormat == 'epub'
-            ? 'epub'
-            : widget.book?.fileFormat == 'images'
-            ? 'images'
-            : 'pdf';
+    if (_existingFormat.isNotEmpty) _format = _existingFormat;
   }
 
   @override
@@ -464,6 +997,14 @@ class _BookEditorSheetState extends State<_BookEditorSheet> {
     });
   }
 
+  String _humanSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    if (bytes >= 1024) return '${(bytes / 1024).round()} KB';
+    return '$bytes B';
+  }
+
   Future<void> _save() async {
     final title = _title.text.trim();
     final author = _author.text.trim();
@@ -479,20 +1020,28 @@ class _BookEditorSheetState extends State<_BookEditorSheet> {
         _format == 'images'
             ? _pageFiles.any((file) => file.bytes != null)
             : _bookFile?.bytes != null;
-    final existingReadableFile =
-        widget.book?.fileUrl?.isNotEmpty == true ||
-        (widget.book?.pageCount ?? 0) > 0;
     if (widget.book == null && !selectedReadableFile) {
       setState(() {
         _formError =
-            'Select a PDF, EPUB, or ordered page images before creating a book.';
+            'Choose the reading file before creating the book: a PDF, EPUB, or ordered page images.';
         _status = 'Reading file required';
       });
       return;
     }
-    if (_published && !selectedReadableFile && !existingReadableFile) {
+    if (widget.book != null &&
+        _existingFormat.isNotEmpty &&
+        _format != _existingFormat &&
+        !selectedReadableFile) {
       setState(() {
-        _formError = 'Upload readable content before publishing this book.';
+        _formError =
+            'Select a new ${_format.toUpperCase()} file to switch this book from ${_existingFormat.toUpperCase()}.';
+        _status = 'Reading file required';
+      });
+      return;
+    }
+    if (_published && !selectedReadableFile && !_hasExistingFile) {
+      setState(() {
+        _formError = 'Upload the reading file before publishing this book.';
         _status = 'Reading file required';
       });
       return;
@@ -591,154 +1140,337 @@ class _BookEditorSheetState extends State<_BookEditorSheet> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    final selectedLabel =
-        _format == 'images'
-            ? (_pageFiles.isEmpty
-                ? 'No page images selected'
-                : '${_pageFiles.length} ordered page images selected')
-            : (_bookFile?.name ?? 'No ${_format.toUpperCase()} selected');
+    final hasCurrentFile = _hasExistingFile;
     return DraggableScrollableSheet(
-      initialChildSize: 0.92,
+      initialChildSize: 0.94,
       minChildSize: 0.6,
-      maxChildSize: 0.96,
+      maxChildSize: 0.97,
       builder:
           (context, controller) => Container(
-            padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottom),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
+              color: colors.background,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(28),
               ),
             ),
-            child: ListView(
-              controller: controller,
+            child: Column(
               children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-              color: colors.border,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
+                const SizedBox(height: 10),
+                Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.border,
+                    borderRadius: BorderRadius.circular(99),
                   ),
                 ),
-                const SizedBox(height: 18),
-                Text(
-                  widget.book == null ? 'Upload Book' : 'Edit Book',
-                  style: TextStyle(
-                    fontFamily: MizanFonts.serif,
-                    color: colors.textPrimary,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if (_formError != null) ...[
-                  const SizedBox(height: 12),
-                  _EditorErrorNotice(message: _formError!),
-                ],
-                const SizedBox(height: 16),
-                _Field(
-                  controller: _title,
-                  label: 'Title',
-                  icon: Icons.title_rounded,
-                ),
-                _Field(
-                  controller: _author,
-                  label: 'Author',
-                  icon: Icons.person_outline_rounded,
-                ),
-                _Field(
-                  controller: _category,
-                  label: 'Category',
-                  icon: Icons.category_outlined,
-                ),
-                _Field(
-                  controller: _description,
-                  label: 'Description',
-                  icon: Icons.notes_rounded,
-                  maxLines: 4,
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _Field(
-                        controller: _language,
-                        label: 'Language',
-                        icon: Icons.language_rounded,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 14, 12, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.book == null ? 'Add a book' : 'Edit book',
+                              style: TextStyle(
+                                fontFamily: MizanFonts.serif,
+                                color: colors.textPrimary,
+                                fontSize: 25,
+                                fontWeight: FontWeight.w800,
+                                height: 1.15,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              widget.book == null
+                                  ? 'Four calm steps: details, cover, file, publish.'
+                                  : 'Update details or replace the reading file.',
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _Field(
-                        controller: _sort,
-                        label: 'Sort',
-                        icon: Icons.sort_rounded,
-                        keyboardType: TextInputType.number,
+                      IconButton(
+                        onPressed:
+                            _saving ? null : () => Navigator.pop(context),
+                        tooltip: 'Close',
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: colors.iconSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final format in const ['pdf', 'epub', 'images'])
-                      ChoiceChip(
-                        label: Text(format.toUpperCase()),
-                        selected: _format == format,
-                        onSelected:
-                            (_) => setState(() {
-                              _format = format;
-                              _formError = null;
-                            }),
+                Expanded(
+                  child: ListView(
+                    controller: controller,
+                    padding: EdgeInsets.fromLTRB(22, 8, 22, 26 + bottom),
+                    children: [
+                      if (_formError != null) ...[
+                        _EditorErrorNotice(message: _formError!),
+                        const SizedBox(height: 14),
+                      ],
+                      _EditorSection(
+                        step: '1',
+                        title: 'Book details',
+                        hint: 'How this book appears on the shelf.',
+                        child: Column(
+                          children: [
+                            _Field(
+                              controller: _title,
+                              label: 'Title',
+                              icon: Icons.title_rounded,
+                            ),
+                            _Field(
+                              controller: _author,
+                              label: 'Author',
+                              icon: Icons.person_outline_rounded,
+                            ),
+                            _Field(
+                              controller: _category,
+                              label: 'Category',
+                              icon: Icons.category_outlined,
+                            ),
+                            _Field(
+                              controller: _description,
+                              label: 'Short description',
+                              icon: Icons.notes_rounded,
+                              maxLines: 3,
+                            ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _Field(
+                                    controller: _language,
+                                    label: 'Language code',
+                                    icon: Icons.language_rounded,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _Field(
+                                    controller: _sort,
+                                    label: 'Shelf order',
+                                    icon: Icons.sort_rounded,
+                                    keyboardType: TextInputType.number,
+                                    bottomSpacing: false,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _pickCover,
-                  icon: const Icon(Icons.image_outlined),
-                  label: Text(_coverFile?.name ?? 'Select cover image'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _pickBookFile,
-                  icon: Icon(
-                    _format == 'images'
-                        ? Icons.photo_library_outlined
-                        : Icons.upload_file_rounded,
-                  ),
-                  label: Text(selectedLabel, overflow: TextOverflow.ellipsis),
-                ),
-                SwitchListTile(
-                  value: _published,
-                  onChanged: (value) => setState(() => _published = value),
-                  title: const Text('Published'),
-                  subtitle: const Text('Visible to readers'),
-                ),
-                if (_saving) ...[
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(color: colors.primary),
-                  const SizedBox(height: 8),
-                  Text(
-                    _status,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: const Icon(Icons.check_rounded),
-                  label: Text(
-                    widget.book == null ? 'Create and upload' : 'Save changes',
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.primary,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                      const SizedBox(height: 16),
+                      _EditorSection(
+                        step: '2',
+                        title: 'Cover & reading file',
+                        hint:
+                            'Upload the file readers will open. The cover is optional but makes the shelf feel personal.',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Reading format',
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                for (final option in const [
+                                  ('pdf', 'PDF', Icons.picture_as_pdf_outlined),
+                                  ('epub', 'EPUB', Icons.auto_stories_outlined),
+                                  (
+                                    'images',
+                                    'Images',
+                                    Icons.photo_library_outlined,
+                                  ),
+                                ])
+                                  Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        right: option.$1 == 'images' ? 0 : 8,
+                                      ),
+                                      child: _FormatOption(
+                                        label: option.$2,
+                                        icon: option.$3,
+                                        selected: _format == option.$1,
+                                        onTap:
+                                            () => setState(() {
+                                              _format = option.$1;
+                                              _formError = null;
+                                            }),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            _UploadTile(
+                              icon:
+                                  _format == 'images'
+                                      ? Icons.photo_library_outlined
+                                      : Icons.upload_file_rounded,
+                              title:
+                                  _format == 'images'
+                                      ? _pageFiles.isEmpty
+                                          ? 'Choose page images'
+                                          : '${_pageFiles.length} pages ready'
+                                      : _bookFile == null
+                                      ? 'Choose ${_format.toUpperCase()} file'
+                                      : _bookFile!.name,
+                              subtitle:
+                                  _format == 'images'
+                                      ? _pageFiles.isEmpty
+                                          ? 'Select JPG or PNG pages in reading order.'
+                                          : '${_pageFiles.fold<int>(0, (sum, f) => sum + (f.size)) > 0 ? _humanSize(_pageFiles.fold<int>(0, (sum, f) => sum + f.size)) : 'Selected'} · tap to change'
+                                      : _bookFile == null
+                                      ? hasCurrentFile &&
+                                              _format == _existingFormat
+                                          ? 'A ${_format.toUpperCase()} is already uploaded. Choose a file to replace it.'
+                                          : 'Tap to select from this device.'
+                                      : '${_humanSize(_bookFile!.size)} · tap to change',
+                              selected:
+                                  _format == 'images'
+                                      ? _pageFiles.isNotEmpty
+                                      : _bookFile != null,
+                              onTap: _pickBookFile,
+                            ),
+                            const SizedBox(height: 10),
+                            _UploadTile(
+                              icon: Icons.image_outlined,
+                              title:
+                                  _coverFile == null
+                                      ? 'Choose cover image (optional)'
+                                      : _coverFile!.name,
+                              subtitle:
+                                  _coverFile == null
+                                      ? widget.book?.coverUrl?.isNotEmpty ==
+                                              true
+                                          ? 'A cover is already uploaded. Choose a new one to replace it.'
+                                          : 'JPG or PNG. Portrait covers look best.'
+                                      : '${_humanSize(_coverFile!.size)} · tap to change',
+                              selected: _coverFile != null,
+                              onTap: _pickCover,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _EditorSection(
+                        step: '3',
+                        title: 'Publishing',
+                        hint:
+                            'Published books appear in the reader library immediately.',
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                          decoration: BoxDecoration(
+                            color: colors.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: colors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _published
+                                    ? Icons.public_rounded
+                                    : Icons.edit_note_rounded,
+                                color:
+                                    _published
+                                        ? colors.primary
+                                        : colors.iconSecondary,
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _published
+                                          ? 'Visible to readers'
+                                          : 'Saved as a draft',
+                                      style: TextStyle(
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _published
+                                          ? 'This book is live in the library.'
+                                          : 'Only admins can see it until published.',
+                                      style: TextStyle(
+                                        color: colors.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Switch.adaptive(
+                                value: _published,
+                                onChanged:
+                                    (value) =>
+                                        setState(() => _published = value),
+                                activeThumbColor: colors.primary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      if (_saving) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            color: colors.primary,
+                            backgroundColor: colors.surfaceContainerHigh,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _status,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: _saving ? null : _save,
+                          icon: const Icon(Icons.check_rounded),
+                          label: Text(
+                            widget.book == null
+                                ? (_published
+                                    ? 'Create and publish'
+                                    : 'Create book')
+                                : 'Save changes',
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.onPrimary,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -748,36 +1480,27 @@ class _BookEditorSheetState extends State<_BookEditorSheet> {
   }
 }
 
-class _BookCard extends StatelessWidget {
-  const _BookCard({
-    required this.book,
-    required this.busy,
-    required this.onEdit,
-    required this.onPreview,
-    required this.onDelete,
-    required this.onUploadPdf,
-    required this.onUploadEpub,
-    required this.onUploadImages,
+class _EditorSection extends StatelessWidget {
+  const _EditorSection({
+    required this.step,
+    required this.title,
+    required this.hint,
+    required this.child,
   });
 
-  final AdminBookRecord book;
-  final bool busy;
-  final VoidCallback onEdit;
-  final VoidCallback onPreview;
-  final VoidCallback onDelete;
-  final VoidCallback onUploadPdf;
-  final VoidCallback onUploadEpub;
-  final VoidCallback onUploadImages;
+  final String step;
+  final String title;
+  final String hint;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final format = (book.fileFormat ?? 'no file').toUpperCase();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colors.surfaceElevated,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: colors.borderSubtle),
       ),
       child: Column(
@@ -785,157 +1508,196 @@ class _BookCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              _Cover(url: book.coverUrl),
-              const SizedBox(width: 12),
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  step,
+                  style: TextStyle(
+                    color: colors.onPrimaryContainer,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      book.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: MizanFonts.serif,
-                        color: colors.textPrimary,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      book.author,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _Chip(
-                          book.published ? 'Published' : 'Draft',
-                          book.published ? colors.success : colors.error,
-                        ),
-                        _Chip(format, colors.primary),
-                        if (book.pageCount > 0)
-                            _Chip('${book.pageCount} pages', colors.success),
-                      ],
-                    ),
-                  ],
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontFamily: MizanFonts.serif,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
           ),
-          if (busy) ...[
-            const SizedBox(height: 12),
-            LinearProgressIndicator(color: colors.primary),
-          ],
-          const Spacer(),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                onPressed: onPreview,
-                icon: const Icon(Icons.visibility_outlined),
-                tooltip: 'Preview',
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined),
-                tooltip: 'Edit',
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Replace file',
-                padding: EdgeInsets.zero,
-                iconSize: 22,
-                icon: Icon(Icons.upload_file_rounded, color: colors.success),
-                onSelected:
-                    (value) =>
-                        value == 'pdf'
-                            ? onUploadPdf()
-                            : value == 'epub'
-                            ? onUploadEpub()
-                            : onUploadImages(),
-                itemBuilder:
-                    (_) => const [
-                      PopupMenuItem(value: 'pdf', child: Text('Replace PDF')),
-                      PopupMenuItem(value: 'epub', child: Text('Replace EPUB')),
-                      PopupMenuItem(
-                        value: 'images',
-                        child: Text('Replace page images'),
-                      ),
-                    ],
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                onPressed: onDelete,
-                icon: Icon(Icons.delete_outline, color: colors.error),
-                tooltip: 'Delete',
-              ),
-            ],
+          const SizedBox(height: 5),
+          Text(
+            hint,
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 12,
+              height: 1.4,
+            ),
           ),
+          const SizedBox(height: 14),
+          child,
         ],
       ),
     );
   }
 }
 
-class _Cover extends StatelessWidget {
-  const _Cover({this.url});
+class _FormatOption extends StatelessWidget {
+  const _FormatOption({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final String? url;
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        width: 54,
-        height: 72,
-        color: colors.primaryContainer,
-        child:
-            url == null || url!.isEmpty
-                ? Icon(Icons.menu_book_rounded, color: colors.primary)
-                : MizanNetworkImage(
-                  url!,
-                  fit: BoxFit.cover,
-                  errorBuilder:
-                      (_, __, ___) =>
-                          Icon(Icons.menu_book_rounded, color: colors.primary),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? colors.primaryContainer : colors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? colors.primary : colors.border,
+              width: selected ? 1.4 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 21,
+                color: selected ? colors.primary : colors.iconSecondary,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  color:
+                      selected
+                          ? colors.onPrimaryContainer
+                          : colors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
                 ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip(this.label, this.color);
+class _UploadTile extends StatelessWidget {
+  const _UploadTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final String label;
-  final Color color;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
+    final colors = context.colors;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: selected ? colors.accentSoft : colors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? colors.primary : colors.border,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, size: 20, color: colors.primary),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11.5,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                selected
+                    ? Icons.check_circle_rounded
+                    : Icons.arrow_forward_ios_rounded,
+                size: selected ? 20 : 14,
+                color: colors.primary,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -949,6 +1711,7 @@ class _Field extends StatelessWidget {
     required this.icon,
     this.maxLines = 1,
     this.keyboardType,
+    this.bottomSpacing = true,
   });
 
   final TextEditingController controller;
@@ -956,19 +1719,22 @@ class _Field extends StatelessWidget {
   final IconData icon;
   final int maxLines;
   final TextInputType? keyboardType;
+  final bool bottomSpacing;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(bottom: bottomSpacing ? 12 : 0),
       child: TextField(
         controller: controller,
         maxLines: maxLines,
         keyboardType: keyboardType,
         decoration: InputDecoration(
           labelText: label,
-          prefixIcon: Icon(icon, color: colors.primary),
+          prefixIcon: Icon(icon, color: colors.primary, size: 20),
+          filled: true,
+          fillColor: colors.surface,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
@@ -988,10 +1754,10 @@ class _EditorErrorNotice extends StatelessWidget {
       liveRegion: true,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
           color: colors.error.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: colors.error.withValues(alpha: 0.38)),
         ),
         child: Row(
@@ -1021,38 +1787,62 @@ class _EmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.body,
+    this.actionLabel,
+    this.onAction,
   });
 
   final IconData icon;
   final String title;
   final String body;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: colors.primary, size: 48),
-            const SizedBox(height: 12),
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: colors.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: colors.primary, size: 34),
+            ),
+            const SizedBox(height: 14),
             Text(
               title,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: MizanFonts.serif,
                 color: colors.textPrimary,
-                fontSize: 18,
+                fontSize: 20,
                 fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              body,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: colors.textSecondary, height: 1.45),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: Text(
+                body,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: colors.textSecondary, height: 1.45),
+              ),
             ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: onAction,
+                icon: const Icon(Icons.add_rounded),
+                label: Text(actionLabel!),
+              ),
+            ],
           ],
         ),
       ),

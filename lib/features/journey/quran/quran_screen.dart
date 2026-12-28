@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -69,9 +68,7 @@ class _QuranTabState extends State<QuranTab>
         setState(() => _downloadStarted = false);
       }
     });
-    _surahDownloadSubscription = _repo.surahDownloadStatus.listen((
-      status,
-    ) {
+    _surahDownloadSubscription = _repo.surahDownloadStatus.listen((status) {
       if (!mounted) return;
       setState(() {
         _surahStatuses = {..._surahStatuses, status.surahId: status};
@@ -434,11 +431,11 @@ class _DownloadProgressCard extends StatelessWidget {
             onTap: offlineReady || active ? null : onDownload,
             borderRadius: BorderRadius.circular(16),
             child: Container(
-              constraints: const BoxConstraints(minHeight: 92),
-              padding: const EdgeInsets.all(9),
+              constraints: const BoxConstraints(minHeight: 104),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: tokens.surfaceElevated,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color:
                       resumable
@@ -458,81 +455,88 @@ class _DownloadProgressCard extends StatelessWidget {
                             ? Icons.cloud_off_rounded
                             : Icons.cloud_download_outlined,
                         color: resumable ? tokens.warning : tokens.primary,
-                        size: 19,
+                        size: 20,
                       ),
                       const Spacer(),
                       if (active)
                         InkResponse(
                           onTap: onCancel,
                           radius: 18,
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: tokens.textSecondary,
+                          child: Tooltip(
+                            message: 'Pause download',
+                            child: Icon(
+                              Icons.pause_circle_outline_rounded,
+                              size: 20,
+                              color: tokens.textSecondary,
+                            ),
                           ),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 8),
                   Text(
                     offlineReady
-                        ? 'Offline ready'
+                        ? 'Saved offline'
                         : failed
                         ? 'Retry download'
                         : paused
                         ? 'Resume download'
                         : cancelled
-                        ? 'Download cancelled'
+                        ? 'Resume download'
                         : queued
-                        ? 'Queued'
+                        ? 'Preparing download'
                         : waiting
                         ? 'Waiting for internet'
                         : downloading
-                        ? 'Downloading'
+                        ? 'Downloading · ${status!.percent}%'
                         : 'Download Quran',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: tokens.textPrimary,
                       fontWeight: FontWeight.w900,
-                      fontSize: 13,
+                      fontSize: 14,
                     ),
                   ),
                   const SizedBox(height: 5),
                   if (active || resumable) ...[
-                    LinearProgressIndicator(
-                      minHeight: 4,
-                      value: status!.progress.clamp(0.0, 1.0),
-                      color: resumable ? tokens.warning : tokens.primary,
-                      backgroundColor: tokens.surfaceContainerHigh,
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        minHeight: 5,
+                        value: status!.progress.clamp(0.0, 1.0),
+                        color: resumable ? tokens.warning : tokens.primary,
+                        backgroundColor: tokens.surfaceContainerHigh,
+                      ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Text(
                       waiting
                           ? 'Will resume when online'
                           : resumable
-                          ? 'Tap to resume'
-                          : '${status.percent}% complete',
+                          ? 'Tap to resume • ${status.completed} saved'
+                          : '${status.completed} of ${status.total} ready',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color:
                             resumable ? tokens.warning : tokens.textSecondary,
                         fontSize: 11,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ] else
                     Text(
                       offlineReady
                           ? 'Text and Mushaf pages saved'
-                          : 'Text and Mushaf pages',
-                      maxLines: 1,
+                          : 'Save Mushaf pages for offline',
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: tokens.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 11.5,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                 ],
@@ -564,21 +568,20 @@ class _ContinueCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.colors;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 92),
+      constraints: const BoxConstraints(minHeight: 104),
       child: Material(
         color: tokens.surfaceElevated,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(9),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 1),
-                Icon(Icons.menu_book_rounded, color: tokens.primary, size: 19),
-                const SizedBox(height: 5),
+                Icon(Icons.menu_book_rounded, color: tokens.primary, size: 20),
+                const SizedBox(height: 10),
                 Text(
                   'Continue',
                   maxLines: 1,
@@ -586,17 +589,17 @@ class _ContinueCard extends StatelessWidget {
                   style: TextStyle(
                     color: tokens.textPrimary,
                     fontFamily: MizanFonts.serif,
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Text(
                   surah == null ? 'Start Quran' : surah!.nameTransliteration,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: tokens.textPrimary,
+                    color: tokens.primary,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                   ),
@@ -604,7 +607,7 @@ class _ContinueCard extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   hasProgress
-                      ? '${progress.verseKey} · p.${progress.page}'
+                      ? '${progress.verseKey} · page ${progress.page}'
                       : offlineReady
                       ? 'Quran saved offline'
                       : 'Tap to begin reading',
@@ -614,7 +617,7 @@ class _ContinueCard extends StatelessWidget {
                     color: tokens.textSecondary,
                     fontSize: 11,
                     height: 1.25,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -750,12 +753,16 @@ class _SurahDownloadBadge extends StatelessWidget {
       icon = Icon(Icons.wifi_off_rounded, size: 12, color: colors.warning);
       label = 'Waiting';
       color = colors.warning;
-    } else if (state == SurahDownloadState.failed) {
+    } else if (state == SurahDownloadState.paused) {
       icon = Icon(
-        Icons.sync_problem_rounded,
+        Icons.pause_circle_outline_rounded,
         size: 12,
-        color: colors.warning,
+        color: colors.primary,
       );
+      label = 'Paused';
+      color = colors.primary;
+    } else if (state == SurahDownloadState.failed) {
+      icon = Icon(Icons.sync_problem_rounded, size: 12, color: colors.warning);
       label = 'Retry';
       color = colors.warning;
     } else {
@@ -1178,6 +1185,7 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
           ),
         );
       }
+
       final topBar = _ReaderTopBar(
         title: title,
         mode: _settings.readingMode,
@@ -1308,14 +1316,14 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
       );
     });
     unawaited(
-      QuranDownloadService.instance
-          .requestSurahDownload(widget.surahId)
-          .then((_) async {
-            if (!mounted) return;
-            if (await _repo.isSurahAvailableOffline(widget.surahId)) {
-              _reloadReader();
-            }
-          }),
+      QuranDownloadService.instance.requestSurahDownload(widget.surahId).then((
+        _,
+      ) async {
+        if (!mounted) return;
+        if (await _repo.isSurahAvailableOffline(widget.surahId)) {
+          _reloadReader();
+        }
+      }),
     );
   }
 
@@ -1336,7 +1344,9 @@ class _QuranReaderOverlayState extends State<QuranReaderOverlay> {
         if (match.isNotEmpty) start = match.first;
       }
       if (start.key == verses.first.key && widget.initialPage != null) {
-        final onPage = verses.where((verse) => verse.page == widget.initialPage);
+        final onPage = verses.where(
+          (verse) => verse.page == widget.initialPage,
+        );
         if (onPage.isNotEmpty) start = onPage.first;
       }
       _page = widget.initialPage ?? start.page;
@@ -2202,9 +2212,8 @@ class _MushafPageModeState extends State<_MushafPageMode> {
 
   void _recordPageViewed(int page, [List<QuranVerse>? verses]) {
     if (verses != null && verses.isNotEmpty) {
-      final inSurah = verses
-          .where((verse) => verse.surahId == widget.surahId)
-          .toList();
+      final inSurah =
+          verses.where((verse) => verse.surahId == widget.surahId).toList();
       final pool = inSurah.isEmpty ? verses : inSurah;
       var chosen = pool.first;
       final preferred = widget.initialVerseKey;
@@ -2222,9 +2231,7 @@ class _MushafPageModeState extends State<_MushafPageMode> {
       );
       widget.onProgress(progress);
       unawaited(
-        QuranRepository.instance
-            .saveProgress(progress)
-            .catchError((_) {}),
+        QuranRepository.instance.saveProgress(progress).catchError((_) {}),
       );
       return;
     }
@@ -2237,11 +2244,12 @@ class _MushafPageModeState extends State<_MushafPageMode> {
     builder: (context, snapshot) {
       final tokens = context.colors;
       final file = _pageImage;
+      final hasArtwork = file != null || kIsWeb;
       final verses = snapshot.data ?? const <QuranVerse>[];
       final safeTop = MediaQuery.paddingOf(context).top;
       final safeBottom = MediaQuery.paddingOf(context).bottom;
       final loading =
-          file == null &&
+          !hasArtwork &&
           verses.isEmpty &&
           (snapshot.connectionState != ConnectionState.done ||
               _pageImageLoading);
@@ -2271,43 +2279,85 @@ class _MushafPageModeState extends State<_MushafPageMode> {
                       pageContent = Center(
                         child: CircularProgressIndicator(color: tokens.primary),
                       );
-                    } else if (file != null &&
-                        (_showArtwork || verses.isEmpty)) {
-                      // flutter_svg publishes its own web `File` shim, and that
-                      // class is what dart2js sees for dart:io File inside this
-                      // file, so Image.file (material) rejects it. Only branch
-                      // to SVG when the platform can actually show one.
-                      final pagePath = file.path;
-                      final isSvg = pagePath.toLowerCase().endsWith('.svg');
-                      pageContent = SizedBox(
-                        width: pageWidth,
-                        height: pageHeight,
-                        child: isSvg && kIsWeb
-                            ? FutureBuilder<Uint8List>(
-                                future: file.readAsBytes(),
-                                builder: (context, snapshot) {
-                                  final bytes = snapshot.data;
-                                  if (bytes == null) {
-                                    return const Center(
-                                      child: CircularProgressIndicator(),
-                                    );
-                                  }
-                                  return SvgPicture.memory(
-                                    bytes,
+                    } else if (hasArtwork && (_showArtwork || verses.isEmpty)) {
+                      if (file == null) {
+                        // Web and unsaved pages: render the same public Mushaf
+                        // artwork directly. The bundled Uthmani text is always
+                        // available as the instant default and fallback.
+                        pageContent = SizedBox(
+                          width: pageWidth,
+                          height: pageHeight,
+                          child: Image.network(
+                            QuranRepository.pageImageUrl(widget.page),
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.medium,
+                            loadingBuilder: (context, child, progress) {
+                              if (progress == null) return child;
+                              return Center(
+                                child: CircularProgressIndicator(
+                                  color: tokens.primary,
+                                  value:
+                                      progress.expectedTotalBytes == null
+                                          ? null
+                                          : progress.cumulativeBytesLoaded /
+                                              progress.expectedTotalBytes!,
+                                ),
+                              );
+                            },
+                            errorBuilder:
+                                (_, __, ___) => Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(24),
+                                    child: Text(
+                                      'Mushaf artwork could not be loaded. Switch to readable text to continue.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: tokens.textSecondary,
+                                        height: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          ),
+                        );
+                      } else {
+                        // flutter_svg publishes its own web `File` shim, and
+                        // that class is what dart2js sees for dart:io File in
+                        // this file, so Image.file (material) rejects it. Only
+                        // branch to SVG when the platform can show one.
+                        final pagePath = file.path;
+                        final isSvg = pagePath.toLowerCase().endsWith('.svg');
+                        pageContent = SizedBox(
+                          width: pageWidth,
+                          height: pageHeight,
+                          child:
+                              isSvg && kIsWeb
+                                  ? FutureBuilder<Uint8List>(
+                                    future: file.readAsBytes(),
+                                    builder: (context, snapshot) {
+                                      final bytes = snapshot.data;
+                                      if (bytes == null) {
+                                        return const Center(
+                                          child: CircularProgressIndicator(),
+                                        );
+                                      }
+                                      return SvgPicture.memory(
+                                        bytes,
+                                        fit: BoxFit.contain,
+                                      );
+                                    },
+                                  )
+                                  : isSvg
+                                  ? SvgPicture.string(
+                                    file.readAsBytesSync().toString(),
                                     fit: BoxFit.contain,
-                                  );
-                                },
-                              )
-                            : isSvg
-                            ? SvgPicture.string(
-                                file.readAsBytesSync().toString(),
-                                fit: BoxFit.contain,
-                              )
-                            : Image.memory(
-                                file.readAsBytesSync(),
-                                fit: BoxFit.contain,
-                              ),
-                      );
+                                  )
+                                  : Image.memory(
+                                    file.readAsBytesSync(),
+                                    fit: BoxFit.contain,
+                                  ),
+                        );
+                      }
                     } else if (verses.isNotEmpty) {
                       pageContent = _UthmaniTextPage(
                         page: widget.page,
@@ -2338,9 +2388,7 @@ class _MushafPageModeState extends State<_MushafPageMode> {
                         decoration: BoxDecoration(
                           color: tokens.surfaceElevated,
                           border: Border.symmetric(
-                            horizontal: BorderSide(
-                              color: tokens.borderSubtle,
-                            ),
+                            horizontal: BorderSide(color: tokens.borderSubtle),
                           ),
                         ),
                         child: ClipRect(
@@ -2437,7 +2485,7 @@ class _MushafPageModeState extends State<_MushafPageMode> {
                 ),
               ),
             ),
-          if (file != null && verses.isNotEmpty)
+          if (hasArtwork && verses.isNotEmpty)
             Positioned(
               top: safeTop + 70,
               right: 18,
