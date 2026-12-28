@@ -1,7 +1,8 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 import '../core/theme/theme_extensions.dart';
 import '../services/backend_api.dart';
@@ -232,19 +233,29 @@ class _NotificationPreferencesScreenState
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
-        title: const Text('Notification Preferences'),
-        backgroundColor: context.colors.background,
+        backgroundColor: colors.background,
         surfaceTintColor: Colors.transparent,
+        centerTitle: false,
         leading: IconButton(
           onPressed: () => Navigator.of(context).pop(),
           icon: Icon(
             Icons.arrow_back_ios_new_rounded,
-            color: context.colors.textPrimary,
+            color: colors.textPrimary,
             size: 19,
+          ),
+        ),
+        title: Text(
+          'Notifications',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontFamily: MizanFonts.serif,
+            fontSize: 21,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
       body: SafeArea(
+        top: false,
         child:
             _loading
                 ? Center(
@@ -252,8 +263,7 @@ class _NotificationPreferencesScreenState
                 )
                 : LayoutBuilder(
                   builder: (context, constraints) {
-                    final horizontal =
-                        constraints.maxWidth < 380 ? 14.0 : 20.0;
+                    final horizontal = constraints.maxWidth < 380 ? 16.0 : 22.0;
                     return Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 680),
@@ -264,25 +274,26 @@ class _NotificationPreferencesScreenState
                             horizontal,
                             8,
                             horizontal,
-                            32,
+                            40,
                           ),
                           children: [
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                              padding: const EdgeInsets.fromLTRB(2, 0, 2, 16),
                               child: Row(
                                 children: [
                                   Icon(
                                     Icons.cloud_done_rounded,
-                                    size: 15,
+                                    size: 16,
                                     color: colors.textMuted,
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
                                       'Changes save automatically as you toggle.',
                                       style: TextStyle(
                                         color: colors.textMuted,
-                                        fontSize: 12,
+                                        fontSize: 12.5,
+                                        height: 1.35,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
@@ -291,19 +302,19 @@ class _NotificationPreferencesScreenState
                               ),
                             ),
                             _buildMasterToggle(),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 22),
                             _buildFrequencySection(),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 22),
                             _buildQuietHoursSection(),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 22),
                             _buildSalahSection(),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 22),
                             _buildAdditionalWorshipSection(),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 22),
                             _buildDailyTimeSection(),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 22),
                             _buildCategorySection(),
-                            const SizedBox(height: 24),
+                            const SizedBox(height: 30),
                             SizedBox(
                               width: double.infinity,
                               child: FilledButton(
@@ -331,9 +342,9 @@ class _NotificationPreferencesScreenState
                                           ),
                                         )
                                         : Text(
-                                          'Save Preferences',
+                                          'Save preferences',
                                           style: TextStyle(
-                                            fontSize: 16,
+                                            fontSize: 15.5,
                                             color:
                                                 Theme.of(
                                                   context,
@@ -343,11 +354,13 @@ class _NotificationPreferencesScreenState
                                         ),
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 12),
                             SizedBox(
                               width: double.infinity,
                               child: OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
+                                  foregroundColor: colors.primary,
+                                  side: BorderSide(color: colors.border),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(16),
                                   ),
@@ -359,8 +372,12 @@ class _NotificationPreferencesScreenState
                                     _saving ? null : _sendTestNotification,
                                 icon: const Icon(
                                   Icons.notifications_active_outlined,
+                                  size: 19,
                                 ),
-                                label: const Text('Send test notification'),
+                                label: const Text(
+                                  'Send test notification',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
                               ),
                             ),
                           ],
@@ -390,24 +407,32 @@ class _NotificationPreferencesScreenState
       color: colors.surfaceElevated,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(color: colors.border),
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: colors.borderSubtle),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+        padding: const EdgeInsets.fromLTRB(18, 12, 10, 12),
         child: SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           title: Text(
-            'Enable All Notifications',
+            'Enable all notifications',
             style: TextStyle(
               color: colors.textPrimary,
-              fontSize: 16,
+              fontFamily: MizanFonts.serif,
+              fontSize: 17,
               fontWeight: FontWeight.w700,
             ),
           ),
-          subtitle: Text(
-            'Master toggle for every reminder category.',
-            style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              'Master toggle for every reminder category.',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 13,
+                height: 1.35,
+              ),
+            ),
           ),
           value: _allEnabled,
           onChanged: _toggleAll,
@@ -420,9 +445,15 @@ class _NotificationPreferencesScreenState
   Widget _buildFrequencySection() {
     final tokens = context.colors;
     String labelFor(String freq) {
-      if (freq == 'low') return 'Low - essential reminders only';
-      if (freq == 'medium') return 'Medium - balanced reminders';
-      return 'High - frequent reminders';
+      if (freq == 'low') return 'Low';
+      if (freq == 'medium') return 'Medium';
+      return 'High';
+    }
+
+    String hintFor(String freq) {
+      if (freq == 'low') return 'Only the essentials, kept quiet.';
+      if (freq == 'medium') return 'A balanced daily rhythm.';
+      return 'More frequent, gentle nudges.';
     }
 
     return _SectionCard(
@@ -430,59 +461,86 @@ class _NotificationPreferencesScreenState
       subtitle: 'How often you receive reminders',
       child: Column(
         children: [
-          for (final freq in ['low', 'medium', 'high'])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: () {
-                  setState(() => _frequency = freq);
-                  _autoSave();
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 11,
-                  ),
-                  decoration: BoxDecoration(
-                    color:
-                        _frequency == freq
-                            ? tokens.primaryContainer
-                            : tokens.surfaceContainer,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color:
-                          _frequency == freq
-                              ? tokens.primary
-                              : tokens.borderSubtle,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          labelFor(freq),
-                          style: TextStyle(
-                            color:
-                                _frequency == freq
-                                    ? tokens.onPrimaryContainer
-                                    : tokens.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
+          for (var i = 0; i < const ['low', 'medium', 'high'].length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Builder(
+              builder: (context) {
+                final freq = const ['low', 'medium', 'high'][i];
+                final selected = _frequency == freq;
+                return Material(
+                  color:
+                      selected
+                          ? tokens.primaryContainer
+                          : tokens.surfaceContainer,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      setState(() => _frequency = freq);
+                      _autoSave();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color:
+                              selected ? tokens.primary : tokens.borderSubtle,
                         ),
                       ),
-                      if (_frequency == freq)
-                        Icon(
-                          Icons.check_circle_rounded,
-                          size: 19,
-                          color: tokens.primary,
-                        ),
-                    ],
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  labelFor(freq),
+                                  style: TextStyle(
+                                    color:
+                                        selected
+                                            ? tokens.onPrimaryContainer
+                                            : tokens.textPrimary,
+                                    fontSize: 14.5,
+                                    height: 1.25,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  hintFor(freq),
+                                  style: TextStyle(
+                                    color:
+                                        selected
+                                            ? tokens.onPrimaryContainer
+                                                .withValues(alpha: 0.78)
+                                            : tokens.textSecondary,
+                                    fontSize: 12.5,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Icon(
+                            selected
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked_rounded,
+                            size: 21,
+                            color:
+                                selected
+                                    ? tokens.primary
+                                    : tokens.iconSecondary,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
+          ],
         ],
       ),
     );
@@ -491,17 +549,17 @@ class _NotificationPreferencesScreenState
   Widget _buildQuietHoursSection() {
     final colors = context.colors;
     return _SectionCard(
-      title: 'Quiet Hours',
-      subtitle: 'Do Not Disturb window',
+      title: 'Quiet hours',
+      subtitle: 'A calm, do-not-disturb window for reminders',
       child: Column(
         children: [
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             title: Text(
-              'Enable Quiet Hours',
+              'Enable quiet hours',
               style: TextStyle(
                 color: colors.textPrimary,
-                fontSize: 14,
+                fontSize: 14.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -513,7 +571,7 @@ class _NotificationPreferencesScreenState
             activeThumbColor: colors.primary,
           ),
           if (_quietHoursEnabled) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
                 final compact = constraints.maxWidth < 290;
@@ -535,13 +593,13 @@ class _NotificationPreferencesScreenState
                 );
                 if (compact) {
                   return Column(
-                    children: [start, const SizedBox(height: 10), end],
+                    children: [start, const SizedBox(height: 12), end],
                   );
                 }
                 return Row(
                   children: [
                     Expanded(child: start),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 14),
                     Expanded(child: end),
                   ],
                 );
@@ -557,28 +615,30 @@ class _NotificationPreferencesScreenState
     final colors = context.colors;
     final orderedKeys = _categoryLabels.keys.toList();
     return _SectionCard(
-      title: 'Reminder Categories',
+      title: 'Reminder categories',
       subtitle: 'Choose what you want to receive',
       child: Column(
         children: [
-          for (final key in orderedKeys)
+          for (var i = 0; i < orderedKeys.length; i++) ...[
+            if (i > 0) Divider(color: colors.divider, height: 1),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               title: Text(
-                _categoryLabels[key] ?? key,
+                _categoryLabels[orderedKeys[i]] ?? orderedKeys[i],
                 style: TextStyle(
                   color: colors.textPrimary,
-                  fontSize: 14,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              value: _categories[key] ?? true,
+              value: _categories[orderedKeys[i]] ?? true,
               onChanged: (v) {
-                setState(() => _categories[key] = v);
+                setState(() => _categories[orderedKeys[i]] = v);
                 _autoSave();
               },
               activeThumbColor: colors.primary,
             ),
+          ],
         ],
       ),
     );
@@ -624,40 +684,75 @@ class _NotificationPreferencesScreenState
             contentPadding: EdgeInsets.zero,
             title: Text(
               'Friday reminder',
-              style: TextStyle(color: colors.textPrimary),
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            subtitle: Text(
-              'A gentle Jumuâ€™ah prompt, including Al-Kahf.',
-              style: TextStyle(color: colors.textSecondary, fontSize: 12),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'A gentle Jumu’ah prompt, including Al-Kahf.',
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 12.5,
+                  height: 1.35,
+                ),
+              ),
             ),
             value: _reminderPreferences['friday_reminder'] as bool? ?? false,
             onChanged:
                 (value) => _setReminderPreference('friday_reminder', value),
             activeThumbColor: colors.primary,
           ),
+          Divider(color: colors.divider, height: 1),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             title: Text(
               'Tahajjud reminder',
-              style: TextStyle(color: colors.textPrimary),
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            subtitle: Text(
-              'A quiet optional reminder before Fajr.',
-              style: TextStyle(color: colors.textSecondary, fontSize: 12),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'A quiet optional reminder before Fajr.',
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 12.5,
+                  height: 1.35,
+                ),
+              ),
             ),
             value: _reminderPreferences['tahajjud'] as bool? ?? false,
             onChanged: (value) => _setReminderPreference('tahajjud', value),
             activeThumbColor: colors.primary,
           ),
+          Divider(color: colors.divider, height: 1),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             title: Text(
               'Nawafil after Salah',
-              style: TextStyle(color: colors.textPrimary),
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            subtitle: Text(
-              '15 minutes after Dhuhr, Maghrib and Isha. No reminder after Fajr or Asr.',
-              style: TextStyle(color: colors.textSecondary, fontSize: 12),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                '15 minutes after Dhuhr, Maghrib and Isha. No reminder after Fajr or Asr.',
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 12.5,
+                  height: 1.35,
+                ),
+              ),
             ),
             value:
                 _reminderPreferences['nawafil_after_salah'] as bool? ?? false,
@@ -693,7 +788,7 @@ class _NotificationPreferencesScreenState
       child: Column(
         children: [
           for (var i = 0; i < prayers.length; i++) ...[
-            if (i > 0) const SizedBox(height: 8),
+            if (i > 0) const SizedBox(height: 12),
             Builder(
               builder: (context) {
                 final prayer = prayers[i];
@@ -704,13 +799,12 @@ class _NotificationPreferencesScreenState
                         : <String, dynamic>{};
                 final enabled = item['enabled'] as bool? ?? true;
                 final offset = (item['offset_minutes'] as num?)?.toInt() ?? 0;
-                final selectedOffset =
-                    offsets.containsKey(offset) ? offset : 0;
+                final selectedOffset = offsets.containsKey(offset) ? offset : 0;
                 return Container(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  padding: const EdgeInsets.fromLTRB(6, 2, 6, 12),
                   decoration: BoxDecoration(
                     color: colors.surfaceContainer,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: colors.borderSubtle),
                   ),
                   child: Column(
@@ -720,11 +814,11 @@ class _NotificationPreferencesScreenState
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 8,
                         ),
-                        dense: true,
                         title: Text(
                           labels[prayer]!,
                           style: TextStyle(
                             color: colors.textPrimary,
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -736,19 +830,38 @@ class _NotificationPreferencesScreenState
                       ),
                       if (enabled)
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 0),
                           child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
                               for (final entry in offsets.entries)
                                 ChoiceChip(
                                   label: Text(entry.value),
                                   selected: selectedOffset == entry.key,
                                   showCheckmark: false,
-                                  visualDensity: VisualDensity.compact,
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 6,
+                                  ),
+                                  labelStyle: TextStyle(
+                                    color:
+                                        selectedOffset == entry.key
+                                            ? colors.onPrimaryContainer
+                                            : colors.textSecondary,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  selectedColor: colors.primaryContainer,
+                                  backgroundColor: colors.surfaceElevated,
+                                  side: BorderSide(
+                                    color:
+                                        selectedOffset == entry.key
+                                            ? colors.primary.withValues(
+                                              alpha: 0.45,
+                                            )
+                                            : colors.borderSubtle,
+                                  ),
                                   onSelected:
                                       (_) => _setSalahPreference(
                                         prayer,
@@ -771,6 +884,7 @@ class _NotificationPreferencesScreenState
   }
 
   Widget _buildDailyTimeSection() {
+    final colors = context.colors;
     final dailyTimes = _nestedPreference('daily_times');
     return _SectionCard(
       title: 'Adhkar and Quran timing',
@@ -783,12 +897,14 @@ class _NotificationPreferencesScreenState
             subtitle: 'Suggested after Fajr',
             value: dailyTimes['morning_adhkar']?.toString(),
           ),
+          Divider(color: colors.divider, height: 1),
           _customTimeRow(
             keyName: 'quran',
             title: 'Quran',
             subtitle: 'Suggested around Maghrib; only when unread today',
             value: dailyTimes['quran']?.toString(),
           ),
+          Divider(color: colors.divider, height: 1),
           _customTimeRow(
             keyName: 'evening_adhkar',
             title: 'Evening Adhkar',
@@ -809,7 +925,7 @@ class _NotificationPreferencesScreenState
     final colors = context.colors;
     final readable = value == null ? null : _readableTime(value);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
           Expanded(
@@ -820,44 +936,51 @@ class _NotificationPreferencesScreenState
                   title,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 14,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
                   readable == null ? subtitle : 'Custom: $readable',
                   style: TextStyle(
                     color: colors.textSecondary,
-                    fontSize: 12,
-                    height: 1.3,
+                    fontSize: 12.5,
+                    height: 1.4,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           TextButton(
             style: TextButton.styleFrom(
-              minimumSize: const Size(40, 40),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              foregroundColor: colors.primary,
+              minimumSize: const Size(48, 42),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
                 side: BorderSide(color: colors.border),
               ),
             ),
             onPressed: _saving ? null : () => _chooseDailyTime(keyName, value),
-            child: Text(readable ?? 'Set'),
+            child: Text(
+              readable ?? 'Set',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
           ),
           if (value != null)
-            IconButton(
-              tooltip: 'Use suggested time',
-              visualDensity: VisualDensity.compact,
-              onPressed: _saving ? null : () => _setDailyTime(keyName, null),
-              icon: Icon(
-                Icons.restart_alt_rounded,
-                color: colors.iconSecondary,
-                size: 20,
+            Padding(
+              padding: const EdgeInsets.only(left: 2),
+              child: IconButton(
+                tooltip: 'Use suggested time',
+                visualDensity: VisualDensity.compact,
+                onPressed: _saving ? null : () => _setDailyTime(keyName, null),
+                icon: Icon(
+                  Icons.restart_alt_rounded,
+                  color: colors.iconSecondary,
+                  size: 20,
+                ),
               ),
             ),
         ],
@@ -927,11 +1050,11 @@ class _SectionCard extends StatelessWidget {
       color: colors.surfaceElevated,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(color: colors.border),
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: colors.borderSubtle),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -939,20 +1062,22 @@ class _SectionCard extends StatelessWidget {
               title,
               style: TextStyle(
                 color: colors.textPrimary,
-                fontSize: 16,
+                fontFamily: MizanFonts.serif,
+                fontSize: 17.5,
+                height: 1.2,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 5),
             Text(
               subtitle,
               style: TextStyle(
                 color: colors.textSecondary,
-                fontSize: 12.5,
-                height: 1.35,
+                fontSize: 13,
+                height: 1.4,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             child,
           ],
         ),
@@ -977,9 +1102,7 @@ class _TimeField extends StatelessWidget {
     final colors = context.colors;
     final parsed = _parse(value);
     final display =
-        parsed == null
-            ? value
-            : MizanFormat.timeOfDay(context, parsed);
+        parsed == null ? value : MizanFormat.timeOfDay(context, parsed);
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () async {
@@ -997,14 +1120,20 @@ class _TimeField extends StatelessWidget {
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
-          labelStyle: TextStyle(color: colors.textSecondary),
+          labelStyle: TextStyle(color: colors.textSecondary, fontSize: 13),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          filled: true,
+          fillColor: colors.surfaceContainer,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: colors.inputBorder),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: colors.inputBorder),
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: colors.borderSubtle),
           ),
         ),
         child: Row(
@@ -1012,14 +1141,14 @@ class _TimeField extends StatelessWidget {
             Expanded(
               child: Text(
                 display,
-                style: TextStyle(color: colors.textPrimary, fontSize: 15),
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-            Icon(
-              Icons.schedule_rounded,
-              size: 16,
-              color: colors.iconSecondary,
-            ),
+            Icon(Icons.schedule_rounded, size: 17, color: colors.iconSecondary),
           ],
         ),
       ),

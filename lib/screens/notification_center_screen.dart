@@ -1,5 +1,6 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sadaqah_jar/core/theme/mizan_fonts.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_extensions.dart';
@@ -28,7 +29,6 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   final List<NotificationItem> _items = [];
   bool _initialLoading = true;
   bool _loadingMore = false;
-  bool _refreshing = false;
   bool _hasMore = true;
   String? _error;
   int _offset = 0;
@@ -87,9 +87,10 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
         offset: _offset,
       );
       if (!mounted) return;
-      final visible = page.data
-          .where((item) => !_pendingArchivedIds.contains(item.id))
-          .toList();
+      final visible =
+          page.data
+              .where((item) => !_pendingArchivedIds.contains(item.id))
+              .toList();
       setState(() {
         _total = _visibleTotal(page.total);
         _offset = page.offset + page.data.length;
@@ -134,16 +135,16 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   Future<void> _refresh() async {
     await _refreshPendingArchives();
     if (!mounted) return;
-    setState(() => _refreshing = true);
     try {
       final page = await BackendApi.instance.getNotifications(
         limit: _pageSize,
         offset: 0,
       );
       if (!mounted) return;
-      final visible = page.data
-          .where((item) => !_pendingArchivedIds.contains(item.id))
-          .toList();
+      final visible =
+          page.data
+              .where((item) => !_pendingArchivedIds.contains(item.id))
+              .toList();
       setState(() {
         _items
           ..clear()
@@ -152,12 +153,10 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
         _offset = page.data.length;
         _hasMore = _items.length < _total && page.data.isNotEmpty;
         _error = null;
-        _refreshing = false;
       });
       _fetchUnreadCount();
     } catch (error) {
       if (!mounted) return;
-      setState(() => _refreshing = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not refresh notifications.')),
       );
@@ -255,20 +254,26 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: context.colors.surfaceElevated,
       showDragHandle: true,
-      builder: (sheetContext) => _NotificationDetailSheet(
-        notification: _items.firstWhere(
-          (notification) => notification.id == item.id,
-          orElse: () => item,
-        ),
-        onOpen: path == null || path.isEmpty
-            ? null
-            : () {
-                Navigator.of(sheetContext).pop();
-                GoRouter.of(context).push(path);
-              },
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
+      builder:
+          (sheetContext) => _NotificationDetailSheet(
+            notification: _items.firstWhere(
+              (notification) => notification.id == item.id,
+              orElse: () => item,
+            ),
+            onOpen:
+                path == null || path.isEmpty
+                    ? null
+                    : () {
+                      Navigator.of(sheetContext).pop();
+                      GoRouter.of(context).push(path);
+                    },
+          ),
     );
   }
 
@@ -370,16 +375,18 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    final scale = (width / 390).clamp(0.90, 1.08);
+    final contentWidth = width.clamp(0.0, 720.0);
+    final scale = (contentWidth / 390).clamp(0.94, 1.05);
     double s(double v) => (v * scale).roundToDouble();
     final unreadCount = _unreadCount;
     final tokens = context.colors;
+    final horizontal = width < 380 ? 16.0 : 22.0;
     return Scaffold(
       backgroundColor: tokens.background,
       appBar: AppBar(
-        title: const Text('Notifications'),
-        backgroundColor: tokens.surface,
+        backgroundColor: tokens.background,
         surfaceTintColor: Colors.transparent,
+        centerTitle: false,
         leading: IconButton(
           onPressed: () => context.pop(),
           icon: Icon(
@@ -389,162 +396,214 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
           ),
           tooltip: 'Back',
         ),
+        title: Text(
+          'Notifications',
+          style: TextStyle(
+            color: tokens.textPrimary,
+            fontFamily: MizanFonts.serif,
+            fontSize: 21,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         actions: [
           if (unreadCount > 0)
-            TextButton(
-              onPressed: _markAllRead,
-              child: const Text('Mark all read'),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: TextButton(
+                onPressed: _markAllRead,
+                style: TextButton.styleFrom(
+                  foregroundColor: tokens.primary,
+                  textStyle: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                child: const Text('Mark all read'),
+              ),
             ),
         ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(s(18), s(12), s(18), s(18)),
-          child: AnimatedSwitcher(
-            key: const ValueKey('notification-content'),
-            duration: MizanMotion.normal,
-            switchInCurve: MizanMotion.gentle,
-            switchOutCurve: MizanMotion.gentle,
-            child:
-                _initialLoading
-                    ? const Center(
-                      key: ValueKey('loading'),
-                      child: CircularProgressIndicator(),
-                    )
-                    : _error != null && _items.isEmpty
-                    ? _StateMessage(
-                      key: const ValueKey('error'),
-                      message: 'Failed to load notifications.',
-                      detail: _error!,
-                      onRetry: _retry,
-                    )
-                    : _items.isEmpty
-                    ? const _StateMessage(
-                      key: ValueKey('empty'),
-                      message: 'No notifications yet.',
-                      detail:
-                          'Gentle updates from your family space and reminders will appear here.',
-                    )
-                    : Column(
-                      key: const ValueKey('notification-list'),
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        FadeScaleTransition(
-                          beginScale: 0.97,
-                          child: Container(
-                            width: double.infinity,
-                            padding: EdgeInsets.all(s(16)),
-                            decoration: BoxDecoration(
-                              color: tokens.surfaceElevated,
-                              border: Border.all(color: tokens.border),
-                              borderRadius: BorderRadius.circular(s(20)),
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(horizontal, 10, horizontal, 0),
+              child: AnimatedSwitcher(
+                duration: MizanMotion.normal,
+                switchInCurve: MizanMotion.gentle,
+                switchOutCurve: MizanMotion.gentle,
+                child:
+                    _initialLoading
+                        ? const Center(
+                          key: ValueKey('loading'),
+                          child: CircularProgressIndicator(),
+                        )
+                        : _error != null && _items.isEmpty
+                        ? _StateMessage(
+                          key: const ValueKey('error'),
+                          message: 'Failed to load notifications.',
+                          detail: _error!,
+                          onRetry: _retry,
+                        )
+                        : _items.isEmpty
+                        ? const _StateMessage(
+                          key: ValueKey('empty'),
+                          message: 'No notifications yet.',
+                          detail:
+                              'Gentle updates from your family space and reminders will appear here.',
+                        )
+                        : Column(
+                          key: const ValueKey('notification-list'),
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _InboxSummaryCard(
+                              total: _total,
+                              unread: unreadCount,
                             ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: s(46),
-                                  height: s(46),
-                                  decoration: BoxDecoration(
-                                    color: tokens.primaryContainer,
-                                    borderRadius: BorderRadius.circular(s(15)),
+                            const SizedBox(height: 18),
+                            Expanded(
+                              child: RefreshIndicator(
+                                onRefresh: _refresh,
+                                color: tokens.primary,
+                                backgroundColor: tokens.surfaceElevated,
+                                child: ListView.separated(
+                                  controller: _scrollController,
+                                  padding: EdgeInsets.only(bottom: s(30)),
+                                  physics: const AlwaysScrollableScrollPhysics(
+                                    parent: BouncingScrollPhysics(),
                                   ),
-                                  child: Icon(
-                                    Icons.notifications_active_outlined,
-                                    color: tokens.primary,
-                                    size: s(22),
-                                  ),
-                                ),
-                                SizedBox(width: s(13)),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '$_total notification${_total == 1 ? '' : 's'}',
-                                        style: TextStyle(
-                                          fontSize: s(16),
-                                          fontWeight: FontWeight.w800,
-                                          color: tokens.textPrimary,
+                                  itemCount:
+                                      _items.length +
+                                      (_hasMore && _error == null ? 1 : 0),
+                                  separatorBuilder:
+                                      (_, __) => SizedBox(height: s(12)),
+                                  itemBuilder: (context, index) {
+                                    if (index >= _items.length) {
+                                      return Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: s(18),
                                         ),
-                                      ),
-                                      SizedBox(height: s(4)),
-                                      Text(
-                                        unreadCount == 0
-                                            ? 'You are all caught up.'
-                                            : '$unreadCount unread update${unreadCount == 1 ? '' : 's'} waiting.',
-                                        style: TextStyle(
-                                          fontSize: s(12.8),
-                                          color: tokens.textSecondary,
-                                          fontWeight: FontWeight.w600,
+                                        child: const Center(
+                                          child: CircularProgressIndicator(),
                                         ),
+                                      );
+                                    }
+                                    final notification = _items[index];
+                                    return CardEntrance(
+                                      key: ValueKey(
+                                        'entrance-${notification.id}',
                                       ),
-                                    ],
-                                  ),
+                                      index: index.clamp(0, 8),
+                                      delay: const Duration(milliseconds: 30),
+                                      child: _DismissibleNotificationCard(
+                                        scale: scale,
+                                        notification: notification,
+                                        onTap: () => _openNotification(index),
+                                        onArchive:
+                                            () => _archive(notification.id),
+                                        onDismissed:
+                                            () => _removeArchivedNotification(
+                                              notification.id,
+                                            ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: s(12)),
-                        Expanded(
-                          child: RefreshIndicator(
-                            onRefresh: _refresh,
-                            color: tokens.primary,
-                            backgroundColor: tokens.surfaceElevated,
-                            child: ListView.separated(
-                              controller: _scrollController,
-                              physics: const AlwaysScrollableScrollPhysics(
-                                parent: BouncingScrollPhysics(),
                               ),
-                              itemCount:
-                                  _items.length +
-                                  (_hasMore && _error == null ? 1 : 0),
-                              separatorBuilder:
-                                  (_, __) => SizedBox(height: s(10)),
-                              itemBuilder: (context, index) {
-                                if (index >= _items.length) {
-                                  return Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      vertical: s(10),
-                                    ),
-                                    child: const Center(
-                                      child: CircularProgressIndicator(),
-                                    ),
-                                  );
-                                }
-                                final notification = _items[index];
-                                return CardEntrance(
-                                  key: ValueKey('entrance-${notification.id}'),
-                                  index: index.clamp(0, 8),
-                                  delay: const Duration(milliseconds: 30),
-                                  child: _DismissibleNotificationCard(
-                                    scale: scale,
-                                    notification: notification,
-                                    onTap: () => _openNotification(index),
-                                    onArchive:
-                                        () => _archive(notification.id),
-                                    onDismissed:
-                                        () => _removeArchivedNotification(
-                                          notification.id,
-                                        ),
-                                  ),
-                                );
-                              },
                             ),
-                          ),
+                            if (_error != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: TextButton(
+                                  onPressed: _retry,
+                                  child: const Text('Retry loading more'),
+                                ),
+                              ),
+                          ],
                         ),
-                        if (_error != null) ...[
-                          SizedBox(height: s(8)),
-                          TextButton(
-                            onPressed: _retry,
-                            child: const Text('Retry loading more'),
-                          ),
-                        ],
-                        if (_refreshing) ...[SizedBox(height: s(4))],
-                      ],
-                    ),
+              ),
+            ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InboxSummaryCard extends StatelessWidget {
+  const _InboxSummaryCard({required this.total, required this.unread});
+
+  final int total;
+  final int unread;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return FadeScaleTransition(
+      beginScale: 0.97,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: colors.borderSubtle),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              colors.primaryContainer,
+              dark ? colors.surfaceElevated : const Color(0xFFFBF1E4),
+            ],
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color:
+                    dark
+                        ? colors.surfaceContainer
+                        : colors.surfaceElevated.withValues(alpha: 0.8),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Icon(
+                Icons.notifications_active_outlined,
+                color: colors.primary,
+                size: 23,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$total notification${total == 1 ? '' : 's'}',
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      height: 1.2,
+                      fontWeight: FontWeight.w800,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    unread == 0
+                        ? 'You are all caught up.'
+                        : '$unread unread update${unread == 1 ? '' : 's'} waiting.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: colors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -588,10 +647,10 @@ class _DismissibleNotificationCard extends StatelessWidget {
             builder:
                 (context, value, child) => Container(
                   alignment: Alignment.centerRight,
-                  padding: EdgeInsets.only(right: scale * 22),
+                  padding: EdgeInsets.only(right: scale * 24),
                   decoration: BoxDecoration(
                     color: context.colors.primary,
-                    borderRadius: BorderRadius.circular(scale * 16),
+                    borderRadius: BorderRadius.circular(scale * 20),
                   ),
                   child: Transform.scale(
                     scale: value,
@@ -645,53 +704,67 @@ class _NotificationCard extends StatelessWidget {
       label: notification.title,
       child: Material(
         color: cardColor,
-        borderRadius: BorderRadius.circular(s(16)),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(s(20)),
+          side: BorderSide(
+            color:
+                notification.isRead
+                    ? tokens.borderSubtle
+                    : presentation.color.withValues(alpha: 0.22),
+          ),
+        ),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(s(16)),
           child: Padding(
-            padding: EdgeInsets.all(s(14)),
+            padding: EdgeInsets.fromLTRB(s(16), s(15), s(16), s(14)),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (!notification.isRead)
-                  Container(
-                    width: s(4),
-                    height: s(72),
-                    margin: EdgeInsets.only(right: s(11)),
-                    decoration: BoxDecoration(
-                      color: presentation.color,
-                      borderRadius: BorderRadius.circular(s(8)),
+                  Padding(
+                    padding: EdgeInsets.only(top: s(4), right: s(12)),
+                    child: Container(
+                      width: s(4),
+                      height: s(58),
+                      decoration: BoxDecoration(
+                        color: presentation.color,
+                        borderRadius: BorderRadius.circular(s(8)),
+                      ),
                     ),
                   ),
                 Container(
-                  width: s(38),
-                  height: s(38),
+                  width: s(42),
+                  height: s(42),
                   decoration: BoxDecoration(
                     color:
                         notification.isRead
-                            ? presentation.color.withValues(alpha: 0.13)
-                            : tokens.surfaceElevated.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(s(12)),
+                            ? presentation.color.withValues(alpha: 0.12)
+                            : tokens.surfaceElevated.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(s(14)),
                   ),
                   child: Icon(
                     presentation.icon,
                     color: presentation.color,
-                    size: s(20),
+                    size: s(21),
                   ),
                 ),
-                SizedBox(width: s(12)),
+                SizedBox(width: s(13)),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: Text(
                               notification.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: s(15),
+                                fontSize: s(15.5),
+                                height: 1.28,
                                 fontWeight:
                                     notification.isRead
                                         ? FontWeight.w600
@@ -701,52 +774,60 @@ class _NotificationCard extends StatelessWidget {
                             ),
                           ),
                           if (!notification.isRead)
-                            AnimatedContainer(
-                              duration: MizanMotion.fast,
-                              curve: MizanMotion.gentle,
-                              width: s(8),
-                              height: s(8),
-                              decoration: BoxDecoration(
-                                color: presentation.color,
-                                shape: BoxShape.circle,
+                            Padding(
+                              padding: EdgeInsets.only(left: s(8), top: s(5)),
+                              child: AnimatedContainer(
+                                duration: MizanMotion.fast,
+                                curve: MizanMotion.gentle,
+                                width: s(8),
+                                height: s(8),
+                                decoration: BoxDecoration(
+                                  color: presentation.color,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
                             ),
                         ],
                       ),
-                      SizedBox(height: s(4)),
+                      SizedBox(height: s(6)),
                       Text(
                         notification.body,
                         style: TextStyle(
-                          fontSize: s(13),
+                          fontSize: s(13.3),
                           color: mutedColor,
-                          height: 1.35,
+                          height: 1.45,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
                       if (_detailText(notification) != null) ...[
-                        SizedBox(height: s(7)),
+                        SizedBox(height: s(8)),
                         Text(
                           _detailText(notification)!,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: s(11.5),
+                            fontSize: s(12),
                             color: mutedColor,
-                            height: 1.3,
+                            height: 1.4,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
-                      SizedBox(height: s(8)),
+                      SizedBox(height: s(11)),
                       Row(
                         children: [
                           Container(
                             padding: EdgeInsets.symmetric(
-                              horizontal: s(8),
-                              vertical: s(4),
+                              horizontal: s(9),
+                              vertical: s(4.5),
                             ),
                             decoration: BoxDecoration(
-                              color: tokens.surfaceContainer,
+                              color:
+                                  notification.isRead
+                                      ? tokens.surfaceContainer
+                                      : tokens.surfaceElevated.withValues(
+                                        alpha: 0.65,
+                                      ),
                               borderRadius: BorderRadius.circular(s(99)),
                             ),
                             child: Text(
@@ -755,14 +836,16 @@ class _NotificationCard extends StatelessWidget {
                                 fontSize: s(10.5),
                                 color: tokens.textSecondary,
                                 fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
                               ),
                             ),
                           ),
+                          SizedBox(width: s(8)),
                           const Spacer(),
                           Text(
                             _formatDate(notification.createdAt),
                             style: TextStyle(
-                              fontSize: s(11.2),
+                              fontSize: s(11.5),
                               color: mutedColor,
                               fontWeight: FontWeight.w600,
                             ),
@@ -832,7 +915,7 @@ class _NotificationCard extends StatelessWidget {
       if (goal != null && goal.isNotEmpty) 'Goal: $goal',
       if (actor != null && actor.isNotEmpty) 'From: $actor',
     ];
-    return detail.isEmpty ? null : detail.take(2).join('  â€¢  ');
+    return detail.isEmpty ? null : detail.take(2).join('  •  ');
   }
 
   String _formatDate(String raw) {
@@ -880,61 +963,78 @@ class _StateMessage extends StatelessWidget {
     return CardEntrance(
       index: 0,
       child: Center(
-        child: Container(
+        child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: tokens.surfaceElevated,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: tokens.border),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 66,
-                height: 66,
-                decoration: BoxDecoration(
-                  color: tokens.primaryContainer,
-                  shape: BoxShape.circle,
+          child: Container(
+            margin: const EdgeInsets.only(top: 12),
+            padding: const EdgeInsets.fromLTRB(26, 28, 26, 28),
+            decoration: BoxDecoration(
+              color: tokens.surfaceElevated,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: tokens.primaryContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    onRetry == null
+                        ? Icons.notifications_none_rounded
+                        : Icons.cloud_off_outlined,
+                    color: tokens.primary,
+                    size: 29,
+                  ),
                 ),
-                child: Icon(
+                const SizedBox(height: 18),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
+                    fontFamily: MizanFonts.serif,
+                    fontSize: 21,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Text(
                   onRetry == null
-                      ? Icons.notifications_none_rounded
-                      : Icons.cloud_off_outlined,
-                  color: tokens.primary,
-                  size: 30,
+                      ? detail
+                      : 'We could not reach the notification service. Pull to refresh or try again.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: tokens.textSecondary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.55,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(color: tokens.textPrimary),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                onRetry == null
-                    ? detail
-                    : 'We could not reach the notification service. Pull to refresh or try again.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: tokens.textSecondary,
-                  fontWeight: FontWeight.w600,
-                  height: 1.45,
-                ),
-              ),
-              if (onRetry != null) ...[
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: onRetry,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Retry'),
-                ),
+                if (onRetry != null) ...[
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Retry'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 13,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -943,10 +1043,7 @@ class _StateMessage extends StatelessWidget {
 }
 
 class _NotificationDetailSheet extends StatelessWidget {
-  const _NotificationDetailSheet({
-    required this.notification,
-    this.onOpen,
-  });
+  const _NotificationDetailSheet({required this.notification, this.onOpen});
 
   final NotificationItem notification;
   final VoidCallback? onOpen;
@@ -955,46 +1052,63 @@ class _NotificationDetailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.colors;
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              notification.title,
-              style: TextStyle(
-                color: tokens.textPrimary,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-              ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 10, 24, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  notification.title,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
+                    fontFamily: MizanFonts.serif,
+                    fontSize: 23,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _detailDate(context, notification.createdAt),
+                  style: TextStyle(
+                    color: tokens.textMuted,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Divider(color: tokens.borderSubtle, height: 1),
+                const SizedBox(height: 20),
+                Text(
+                  notification.body,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
+                    fontSize: 16.5,
+                    height: 1.65,
+                  ),
+                ),
+                if (onOpen != null) ...[
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: onOpen,
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    label: const Text('Open in Mizan'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: tokens.primary,
+                      foregroundColor: tokens.onPrimary,
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              _detailDate(context, notification.createdAt),
-              style: TextStyle(
-                color: tokens.textMuted,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              notification.body,
-              style: TextStyle(
-                color: tokens.textPrimary,
-                fontSize: 16,
-                height: 1.55,
-              ),
-            ),
-            if (onOpen != null) ...[
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: onOpen,
-                icon: const Icon(Icons.open_in_new_rounded),
-                label: const Text('Open in Mizan'),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
