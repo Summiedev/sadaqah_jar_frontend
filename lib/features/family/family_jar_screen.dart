@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/formatting.dart';
 import '../../core/refresh_helper.dart';
-import '../../core/theme/app_theme.dart';
 import '../home/add_act_screen.dart';
 import 'family_theme.dart';
 import '../../services/backend_api.dart';
@@ -424,9 +424,9 @@ class _JarAppBar extends StatelessWidget {
         IconButton(
           onPressed: () => context.pop(),
           tooltip: 'Back',
-           icon: Icon(
-             Icons.arrow_back_ios_new_rounded,
-             color: context.colors.iconPrimary,
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: context.colors.iconPrimary,
             size: 19,
           ),
         ),
@@ -436,20 +436,20 @@ class _JarAppBar extends StatelessWidget {
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-             style: TextStyle(
+            style: TextStyle(
               fontFamily: MizanFonts.serif,
               fontSize: 18,
               fontWeight: FontWeight.w700,
-               color: context.colors.textPrimary,
+              color: context.colors.textPrimary,
             ),
           ),
         ),
         PopupMenuButton<String>(
           tooltip: 'Family options',
-           icon: Icon(
-             Icons.more_horiz_rounded,
-             color: context.colors.iconPrimary,
-           ),
+          icon: Icon(
+            Icons.more_horiz_rounded,
+            color: context.colors.iconPrimary,
+          ),
           onSelected: (value) {
             if (value == 'settings') {
               context.push('/family/settings/$familyId');
@@ -487,37 +487,39 @@ class _JarHome extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return ListView(
-    physics: const BouncingScrollPhysics(),
-    padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-    children: [
-      _GoalHero(goals: goals, optimisticActsDone: optimisticActsDone),
-      const SizedBox(height: 12),
-      _SharedIntentionSection(familyId: int.tryParse(family['id'].toString()) ?? 0),
-      const SizedBox(height: 28),
-      const _PendingSyncIndicator(),
-      const SizedBox(height: 6),
-      MizanButton(label: 'Add to our jar', onTap: onAddAct),
-      const SizedBox(height: 10),
-      Center(
-        child: Text(
-          'Share an act with the family, or let it count privately.',
-           style: TextStyle(fontSize: 11.5, color: colors.textMuted),
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      children: [
+        _GoalHero(goals: goals, optimisticActsDone: optimisticActsDone),
+        const SizedBox(height: 12),
+        _SharedIntentionSection(
+          familyId: int.tryParse(family['id'].toString()) ?? 0,
         ),
-      ),
-      const SizedBox(height: 30),
-      const _SectionTitle(title: 'Today, together'),
-      const SizedBox(height: 12),
-      _TodayCard(members: members),
-      const SizedBox(height: 28),
-      const _SectionTitle(title: 'Next milestone'),
-      const SizedBox(height: 12),
-      if (goals.isNotEmpty)
-        _MilestoneCard(goal: goals.first, jarId: family['id'].toString()),
-      const SizedBox(height: 28),
-      const _SectionTitle(title: 'A little care'),
-      const SizedBox(height: 12),
-      _PrayerPreview(familyId: family['id'].toString()),
-    ],
+        const SizedBox(height: 28),
+        const _PendingSyncIndicator(),
+        const SizedBox(height: 6),
+        MizanButton(label: 'Add to our jar', onTap: onAddAct),
+        const SizedBox(height: 10),
+        Center(
+          child: Text(
+            'Share an act with the family, or let it count privately.',
+            style: TextStyle(fontSize: 11.5, color: colors.textMuted),
+          ),
+        ),
+        const SizedBox(height: 30),
+        const _SectionTitle(title: 'Today, together'),
+        const SizedBox(height: 12),
+        _TodayCard(members: members),
+        const SizedBox(height: 28),
+        const _SectionTitle(title: 'Next milestone'),
+        const SizedBox(height: 12),
+        if (goals.isNotEmpty)
+          _MilestoneCard(goal: goals.first, jarId: family['id'].toString()),
+        const SizedBox(height: 28),
+        const _SectionTitle(title: 'A little care'),
+        const SizedBox(height: 12),
+        _PrayerPreview(familyId: family['id'].toString()),
+      ],
     );
   }
 }
@@ -528,7 +530,8 @@ class _SharedIntentionSection extends StatefulWidget {
   final int familyId;
 
   @override
-  State<_SharedIntentionSection> createState() => _SharedIntentionSectionState();
+  State<_SharedIntentionSection> createState() =>
+      _SharedIntentionSectionState();
 }
 
 class _SharedIntentionSectionState extends State<_SharedIntentionSection> {
@@ -544,7 +547,9 @@ class _SharedIntentionSectionState extends State<_SharedIntentionSection> {
 
   Future<void> _load() async {
     try {
-      final intention = await BackendApi.instance.getFamilyIntention(widget.familyId);
+      final intention = await BackendApi.instance.getFamilyIntention(
+        widget.familyId,
+      );
       if (!mounted) return;
       setState(() {
         _intention = intention;
@@ -558,51 +563,56 @@ class _SharedIntentionSectionState extends State<_SharedIntentionSection> {
 
   Future<void> _setIntention() async {
     final title = TextEditingController(text: _intention?['title']?.toString());
-    final prompt = TextEditingController(text: _intention?['prompt']?.toString());
+    final prompt = TextEditingController(
+      text: _intention?['prompt']?.toString(),
+    );
     final result = await showDialog<(String, String?)>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: dialogContext.colors.surfaceElevated,
-        title: Text(
-          'This week\'s intention',
-          style: TextStyle(color: dialogContext.colors.textPrimary),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: title,
-                autofocus: true,
-                maxLength: 255,
-                decoration: const InputDecoration(labelText: 'Shared intention'),
+      builder:
+          (dialogContext) => AlertDialog(
+            backgroundColor: dialogContext.colors.surfaceElevated,
+            title: Text(
+              'This week\'s intention',
+              style: TextStyle(color: dialogContext.colors.textPrimary),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: title,
+                    autofocus: true,
+                    maxLength: 255,
+                    decoration: const InputDecoration(
+                      labelText: 'Shared intention',
+                    ),
+                  ),
+                  TextField(
+                    controller: prompt,
+                    maxLines: 3,
+                    maxLength: 2000,
+                    decoration: const InputDecoration(
+                      labelText: 'A gentle prompt (optional)',
+                    ),
+                  ),
+                ],
               ),
-              TextField(
-                controller: prompt,
-                maxLines: 3,
-                maxLength: 2000,
-                decoration: const InputDecoration(
-                  labelText: 'A gentle prompt (optional)',
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final value = title.text.trim();
+                  if (value.isEmpty) return;
+                  Navigator.of(dialogContext).pop((value, prompt.text.trim()));
+                },
+                child: const Text('Save'),
               ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = title.text.trim();
-              if (value.isEmpty) return;
-              Navigator.of(dialogContext).pop((value, prompt.text.trim()));
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
     );
     title.dispose();
     prompt.dispose();
@@ -644,59 +654,68 @@ class _SharedIntentionSectionState extends State<_SharedIntentionSection> {
       context: context,
       isScrollControlled: true,
       backgroundColor: context.colors.surfaceElevated,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            18,
-            20,
-            20 + MediaQuery.viewInsetsOf(sheetContext).bottom,
+      builder:
+          (sheetContext) => StatefulBuilder(
+            builder:
+                (sheetContext, setSheetState) => Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    18,
+                    20,
+                    20 + MediaQuery.viewInsetsOf(sheetContext).bottom,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'My private contribution',
+                        style: TextStyle(
+                          color: sheetContext.colors.textPrimary,
+                          fontFamily: MizanFonts.serif,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Your note stays private. Only your completion joins the family count.',
+                        style: TextStyle(
+                          color: sheetContext.colors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: note,
+                        maxLines: 4,
+                        maxLength: 4000,
+                        decoration: const InputDecoration(
+                          hintText: 'What will you carry into the week?',
+                        ),
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: completed,
+                        onChanged:
+                            (value) =>
+                                setSheetState(() => completed = value ?? false),
+                        title: const Text('I have made my contribution'),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed:
+                              () => Navigator.of(
+                                sheetContext,
+                              ).pop((completed, note.text.trim())),
+                          child: const Text('Save privately'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'My private contribution',
-                style: TextStyle(
-                  color: sheetContext.colors.textPrimary,
-                  fontFamily: MizanFonts.serif,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Your note stays private. Only your completion joins the family count.',
-                style: TextStyle(color: sheetContext.colors.textSecondary),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: note,
-                maxLines: 4,
-                maxLength: 4000,
-                decoration: const InputDecoration(
-                  hintText: 'What will you carry into the week?',
-                ),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: completed,
-                onChanged: (value) => setSheetState(() => completed = value ?? false),
-                title: const Text('I have made my contribution'),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () => Navigator.of(sheetContext).pop((completed, note.text.trim())),
-                  child: const Text('Save privately'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
     note.dispose();
     if (result == null || !mounted) return;
@@ -732,7 +751,10 @@ class _SharedIntentionSectionState extends State<_SharedIntentionSection> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     if (_loading) {
-      return const SizedBox(height: 64, child: Center(child: CircularProgressIndicator()));
+      return const SizedBox(
+        height: 64,
+        child: Center(child: CircularProgressIndicator()),
+      );
     }
     final intention = _intention;
     return Container(
@@ -742,94 +764,112 @@ class _SharedIntentionSectionState extends State<_SharedIntentionSection> {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colors.borderSubtle),
       ),
-      child: intention == null
-          ? Row(
-              children: [
-                Icon(Icons.wb_sunny_outlined, color: colors.primary),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Choose one shared intention for this week.',
-                    style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                IconButton(
-                  onPressed: _saving ? null : _setIntention,
-                  tooltip: 'Set shared intention',
-                  icon: Icon(Icons.edit_outlined, color: colors.primary),
-                ),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.wb_sunny_outlined, size: 18, color: colors.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'OUR SHARED INTENTION',
-                        style: TextStyle(
-                          color: colors.primary,
-                          fontSize: 10,
-                          letterSpacing: 1.0,
-                          fontWeight: FontWeight.w800,
-                        ),
+      child:
+          intention == null
+              ? Row(
+                children: [
+                  Icon(Icons.wb_sunny_outlined, color: colors.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Choose one shared intention for this week.',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    IconButton(
-                      onPressed: _saving ? null : _setIntention,
-                      tooltip: 'Edit shared intention',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.edit_outlined, size: 18, color: colors.textSecondary),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  intention['title']?.toString() ?? '',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontFamily: MizanFonts.serif,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
                   ),
-                ),
-                if ((intention['prompt']?.toString() ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  Text(
-                    intention['prompt'].toString(),
-                    style: TextStyle(color: colors.textSecondary, height: 1.4),
+                  IconButton(
+                    onPressed: _saving ? null : _setIntention,
+                    tooltip: 'Set shared intention',
+                    icon: Icon(Icons.edit_outlined, color: colors.primary),
                   ),
                 ],
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${intention['contributor_count'] ?? 0} quiet contributions',
-                        style: TextStyle(color: colors.textMuted, fontSize: 12),
+              )
+              : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.wb_sunny_outlined,
+                        size: 18,
+                        color: colors.primary,
                       ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'OUR SHARED INTENTION',
+                          style: TextStyle(
+                            color: colors.primary,
+                            fontSize: 10,
+                            letterSpacing: 1.0,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: _saving ? null : _setIntention,
+                        tooltip: 'Edit shared intention',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    intention['title']?.toString() ?? '',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontFamily: MizanFonts.serif,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
                     ),
-                    TextButton.icon(
-                      onPressed: _saving ? null : _contribute,
-                      icon: Icon(
-                        intention['my_contribution_completed'] == true
-                            ? Icons.check_circle_outline_rounded
-                            : Icons.favorite_border_rounded,
-                        size: 17,
-                      ),
-                      label: Text(
-                        intention['my_contribution_completed'] == true
-                            ? 'Contributed'
-                            : 'Add mine',
+                  ),
+                  if ((intention['prompt']?.toString() ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      intention['prompt'].toString(),
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        height: 1.4,
                       ),
                     ),
                   ],
-                ),
-              ],
-            ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${intention['contributor_count'] ?? 0} quiet contributions',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _saving ? null : _contribute,
+                        icon: Icon(
+                          intention['my_contribution_completed'] == true
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 17,
+                        ),
+                        label: Text(
+                          intention['my_contribution_completed'] == true
+                              ? 'Contributed'
+                              : 'Add mine',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
     );
   }
 }
@@ -877,7 +917,7 @@ class _GoalHero extends StatelessWidget {
             Text(
               'OUR INTENTION',
               style: TextStyle(
-                 color: colors.primary,
+                color: colors.primary,
                 fontSize: 10,
                 letterSpacing: 1.1,
                 fontWeight: FontWeight.w800,
@@ -893,7 +933,7 @@ class _GoalHero extends StatelessWidget {
                   '$percentage%',
                   style: TextStyle(
                     fontFamily: MizanFonts.serif,
-                     color: colors.textPrimary,
+                    color: colors.textPrimary,
                     fontSize: compact ? 28 : 31,
                     height: 1.0,
                     fontWeight: FontWeight.w800,
@@ -912,7 +952,7 @@ class _GoalHero extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                           color: colors.textSecondary,
+                          color: colors.textSecondary,
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
@@ -922,10 +962,7 @@ class _GoalHero extends StatelessWidget {
                         '$remaining left this month',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                           color: colors.textMuted,
-                          fontSize: 11,
-                        ),
+                        style: TextStyle(color: colors.textMuted, fontSize: 11),
                       ),
                     ],
                   ),
@@ -933,17 +970,21 @@ class _GoalHero extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-             ProgressTrack(value: progress, height: 8, color: colors.primary),
+            ProgressTrack(value: progress, height: 8, color: colors.primary),
             const SizedBox(height: 8),
             Row(
               children: [
-                 Icon(Icons.group_outlined, size: 14, color: colors.textSecondary),
+                Icon(
+                  Icons.group_outlined,
+                  size: 14,
+                  color: colors.textSecondary,
+                ),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
                     'Growing together',
                     overflow: TextOverflow.ellipsis,
-                     style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
                   ),
                 ),
               ],
@@ -954,11 +995,11 @@ class _GoalHero extends StatelessWidget {
         return Container(
           padding: const EdgeInsets.fromLTRB(17, 17, 14, 15),
           decoration: BoxDecoration(
-             color: colors.surfaceContainerHigh,
+            color: colors.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(28),
             boxShadow: [
               BoxShadow(
-                 color: colors.scrim.withValues(alpha: 0.20),
+                color: colors.scrim.withValues(alpha: 0.20),
                 blurRadius: 22,
                 offset: Offset(0, 10),
               ),
@@ -1046,28 +1087,36 @@ class _TodayCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.35,
-                     color: colors.textPrimary,
+                    color: colors.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
             ],
           ),
-           Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: 14),
             child: Divider(height: 1, color: colors.divider),
           ),
           Row(
             children: [
-               Icon(Icons.auto_awesome_outlined, size: 17, color: colors.primary),
+              Icon(
+                Icons.auto_awesome_outlined,
+                size: 17,
+                color: colors.primary,
+              ),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
                   'Family activities will appear here.',
-                   style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
                 ),
               ),
-               Icon(Icons.arrow_forward_rounded, size: 17, color: colors.primary),
+              Icon(
+                Icons.arrow_forward_rounded,
+                size: 17,
+                color: colors.primary,
+              ),
             ],
           ),
         ],
@@ -1085,44 +1134,44 @@ class _MilestoneCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return SoftCard(
-    onTap: () => context.push('/family/goals/$jarId'),
-    padding: const EdgeInsets.all(17),
-    child: Row(
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-             color: colors.primary.withValues(alpha: .18),
-            borderRadius: BorderRadius.circular(14),
+      onTap: () => context.push('/family/goals/$jarId'),
+      padding: const EdgeInsets.all(17),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: .18),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(Icons.flag_outlined, color: colors.primary),
           ),
-           child: Icon(Icons.flag_outlined, color: colors.primary),
-        ),
-        const SizedBox(width: 13),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                goal['title']?.toString() ?? 'Goal',
-                 style: TextStyle(
-                  fontFamily: MizanFonts.serif,
-                  fontWeight: FontWeight.w700,
-                   color: colors.textPrimary,
-                  fontSize: 16,
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  goal['title']?.toString() ?? 'Goal',
+                  style: TextStyle(
+                    fontFamily: MizanFonts.serif,
+                    fontWeight: FontWeight.w700,
+                    color: colors.textPrimary,
+                    fontSize: 16,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${goal['acts_done'] ?? 0} of ${goal['acts_target'] ?? 0} acts',
-                 style: TextStyle(fontSize: 12, color: colors.textSecondary),
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  '${goal['acts_done'] ?? 0} of ${goal['acts_target'] ?? 0} acts',
+                  style: TextStyle(fontSize: 12, color: colors.textSecondary),
+                ),
+              ],
+            ),
           ),
-        ),
-         Icon(Icons.arrow_forward_rounded, color: colors.primary),
-      ],
-    ),
+          Icon(Icons.arrow_forward_rounded, color: colors.primary),
+        ],
+      ),
     );
   }
 }
@@ -1135,43 +1184,50 @@ class _PrayerPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return SoftCard(
-    color: colors.primaryContainer,
-    borderColor: colors.borderSubtle,
-    onTap: () => context.push('/family/prayers/$familyId'),
-    padding: const EdgeInsets.all(17),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-             color: colors.surfaceElevated,
-            shape: BoxShape.circle,
-             border: Border.all(color: colors.borderSubtle),
+      color: colors.primaryContainer,
+      borderColor: colors.borderSubtle,
+      onTap: () => context.push('/family/prayers/$familyId'),
+      padding: const EdgeInsets.all(17),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: colors.surfaceElevated,
+              shape: BoxShape.circle,
+              border: Border.all(color: colors.borderSubtle),
+            ),
+            child: Icon(Icons.favorite_border_rounded, color: colors.primary),
           ),
-           child: Icon(Icons.favorite_border_rounded, color: colors.primary),
-        ),
-        const SizedBox(width: 13),
-         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Hold someone close in du\'a',
-                 style: TextStyle(fontWeight: FontWeight.w800, color: colors.textPrimary),
-              ),
-              SizedBox(height: 4),
-              Text(
-                'Ask your family to remember someone in prayer.',
-                 style: TextStyle(fontSize: 12.5, height: 1.35, color: colors.textSecondary),
-              ),
-            ],
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Hold someone close in du\'a',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: colors.textPrimary,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Ask your family to remember someone in prayer.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-         Icon(Icons.arrow_forward_rounded, color: colors.primary),
-      ],
-    ),
+          Icon(Icons.arrow_forward_rounded, color: colors.primary),
+        ],
+      ),
     );
   }
 }
@@ -1321,7 +1377,7 @@ class _ActivityRow extends StatelessWidget {
     final rawEvent = activity['event_type']?.toString() ?? 'activity';
     final eventType = _eventLabels[rawEvent] ?? rawEvent;
     final createdAt = activity['created_at']?.toString() ?? '';
-    final day = createdAt.split('T').first;
+    final day = _relativeDayLabel(createdAt);
     final actor = activity['actor_name']?.toString();
     return Column(
       children: [
@@ -1372,6 +1428,12 @@ class _ActivityRow extends StatelessWidget {
         if (divider) Divider(height: 1, indent: 63, color: colors.divider),
       ],
     );
+  }
+
+  String _relativeDayLabel(String raw) {
+    final parsed = DateTime.tryParse(raw)?.toLocal();
+    if (parsed == null) return raw;
+    return MizanFormat.relativeDay(parsed);
   }
 }
 
@@ -1475,46 +1537,46 @@ class _CareLink extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return SoftCard(
-    onTap: onTap,
-    padding: const EdgeInsets.all(17),
-    child: Row(
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: colors.accentSoft,
-            borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      padding: const EdgeInsets.all(17),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: colors.accentSoft,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(icon, color: colors.primary),
           ),
-          child: Icon(icon, color: colors.primary),
-        ),
-        const SizedBox(width: 13),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: colors.textPrimary,
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: colors.textPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                body,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: colors.textSecondary,
-                  height: 1.3,
+                const SizedBox(height: 4),
+                Text(
+                  body,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colors.textSecondary,
+                    height: 1.3,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        Icon(Icons.arrow_forward_rounded, color: colors.primary),
-      ],
-    ),
+          Icon(Icons.arrow_forward_rounded, color: colors.primary),
+        ],
+      ),
     );
   }
 }
@@ -1550,7 +1612,10 @@ class _MemberRow extends StatelessWidget {
             role,
             style: TextStyle(fontSize: 11, color: colors.textMuted),
           ),
-          trailing: Icon(Icons.person_outline_rounded, color: colors.iconSecondary),
+          trailing: Icon(
+            Icons.person_outline_rounded,
+            color: colors.iconSecondary,
+          ),
         ),
         if (divider) Divider(height: 1, indent: 68, color: colors.divider),
       ],

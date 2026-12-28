@@ -55,9 +55,15 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     try {
       await BackendApi.instance.markAllNotificationsRead();
       if (!mounted) return;
-      if (_unreadCount > 0) {
-        setState(() => _unreadCount = 0);
-      }
+      // Keep the rows in step with the server: the badge is cleared, so the
+      // cards must stop showing an unread dot and the summary must not say
+      // "all caught up" next to visibly unread rows.
+      setState(() {
+        _unreadCount = 0;
+        for (var i = 0; i < _items.length; i++) {
+          _items[i] = _items[i].copyWith(isRead: true);
+        }
+      });
       _notifyUnreadCount();
     } catch (_) {
       // Non-fatal: the list still works, the count simply stays until the

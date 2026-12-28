@@ -106,6 +106,20 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
                 const SizedBox(height: 16),
                 if (!_hasLocation || _angleStream == null)
                   _LocationRequiredCard(onEnable: _enableLocation)
+                else if (!QiblaService.instance.hasCompass)
+                  Column(
+                    children: [
+                      _CompassCard(
+                        angle: QiblaService.instance.computeQiblaBearing(
+                          _lat!,
+                          _lon!,
+                        ),
+                        staticReading: true,
+                      ),
+                      const SizedBox(height: 14),
+                      const _GuidanceCard(),
+                    ],
+                  )
                 else
                   StreamBuilder<double>(
                     stream: _angleStream,
@@ -218,9 +232,13 @@ class _QiblaHeroCard extends StatelessWidget {
 }
 
 class _CompassCard extends StatelessWidget {
-  const _CompassCard({required this.angle});
+  const _CompassCard({required this.angle, this.staticReading = false});
 
   final double angle;
+
+  /// True when the platform has no magnetometer: the arrow shows the qibla
+  /// bearing measured from true north instead of a live device heading.
+  final bool staticReading;
 
   @override
   Widget build(BuildContext context) {
@@ -316,7 +334,9 @@ class _CompassCard extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            '${angle.toStringAsFixed(0)} deg',
+            staticReading
+                ? '${angle.toStringAsFixed(0)}° from north'
+                : '${angle.toStringAsFixed(0)}°',
             style: TextStyle(
               color: colors.primary,
               fontSize: 30,
@@ -325,7 +345,9 @@ class _CompassCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Turn gently until the arrow settles toward Qibla.',
+            staticReading
+                ? 'This device has no compass. Face north, and the arrow points to the Qibla.'
+                : 'Turn gently until the arrow settles toward Qibla.',
             textAlign: TextAlign.center,
             style: TextStyle(color: colors.textSecondary, height: 1.45),
           ),

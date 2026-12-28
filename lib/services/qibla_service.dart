@@ -29,6 +29,11 @@ class QiblaService {
   double _degToRad(double d) => d * math.pi / 180.0;
   double _radToDeg(double r) => r * 180.0 / math.pi;
 
+  /// Whether this device/platform exposes heading updates. Web browsers and
+  /// desktops usually do not, so the screen falls back to a static bearing
+  /// instead of showing a compass stuck at 0.
+  bool get hasCompass => FlutterCompass.events != null;
+
   /// Stream combining compass heading (device) and qibla bearing.
   /// Emits the angle the UI should rotate (degrees clockwise from north).
   Stream<double> qiblaAngleStream({

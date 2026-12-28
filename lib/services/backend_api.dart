@@ -1032,36 +1032,6 @@ class BackendApi {
     return StreakInfo.fromJson(expectMap(decoded, context: 'streak'));
   }
 
-  Future<RankSummary> getMyRank() async {
-    final response = await _get('/leaderboard/me', auth: true);
-    final decoded = _handleJson(response);
-    // Legacy endpoint returns bare response, not envelope
-    return RankSummary.fromJson(expectMap(decoded, context: 'rank'));
-  }
-
-  Future<List<LeaderboardEntry>> getFridayLeaderboard({int limit = 10}) async {
-    final response = await _get(
-      '/leaderboard/friday',
-      auth: true,
-      query: {'limit': limit},
-    );
-    return _leaderboardFromResponse(response);
-  }
-
-  Future<List<LeaderboardEntry>> getRamadanLeaderboard() async {
-    final response = await _get('/leaderboard/ramadan', auth: true);
-    return _leaderboardFromResponse(response);
-  }
-
-  Future<List<LeaderboardEntry>> getGlobalLeaderboard({int limit = 10}) async {
-    final response = await _get(
-      '/leaderboard/global',
-      auth: true,
-      query: {'limit': limit},
-    );
-    return _leaderboardFromResponse(response);
-  }
-
   Future<FridayStats> getFridayStats() async {
     final response = await _get('/friday/stats', auth: true);
     final decoded = _handleJson(response);
@@ -2911,17 +2881,6 @@ class BackendApi {
     return '$baseUrl$path';
   }
 
-  List<LeaderboardEntry> _leaderboardFromResponse(http.Response response) {
-    final decoded = _handleJson(response);
-    return expectList(decoded, context: 'leaderboard')
-        .map(
-          (item) => LeaderboardEntry.fromJson(
-            expectMap(item, context: 'leaderboard entry'),
-          ),
-        )
-        .toList();
-  }
-
   dynamic _handleJson(http.Response response) {
     final body = response.body.isEmpty ? '{}' : response.body;
     dynamic decoded;
@@ -3273,47 +3232,6 @@ class StreakInfo {
       longestStreak: (json['longest_streak'] as num?)?.toInt() ?? 0,
       source: json['source']?.toString() ?? 'database',
     );
-  }
-}
-
-class RankSummary {
-  RankSummary({required this.globalData, required this.ramadanData});
-
-  final dynamic globalData;
-  final dynamic ramadanData;
-
-  factory RankSummary.fromJson(Map<String, dynamic> json) {
-    return RankSummary(
-      globalData: json['global'],
-      ramadanData: json['ramadan'],
-    );
-  }
-
-  int? get globalRank => _rankFrom(globalData);
-  int? get globalScore => _scoreFrom(globalData);
-  int? get ramadanRank => _rankFrom(ramadanData);
-  int? get ramadanScore => _scoreFrom(ramadanData);
-
-  static int? _rankFrom(dynamic value) {
-    if (value is Map) {
-      final raw = value['rank'];
-      if (raw is num) {
-        return raw.toInt();
-      }
-      return int.tryParse(raw?.toString() ?? '');
-    }
-    return null;
-  }
-
-  static int? _scoreFrom(dynamic value) {
-    if (value is Map) {
-      final raw = value['score'];
-      if (raw is num) {
-        return raw.toInt();
-      }
-      return int.tryParse(raw?.toString() ?? '');
-    }
-    return null;
   }
 }
 
